@@ -821,3 +821,5 @@ body { overflow: hidden; }
 /* The map's info button stays a round "i" when closed too (the link rule would narrow it). */
 .skin-b .content .mapsheet button.info { width: 28px; padding: 0; text-decoration: none; border: 1px solid var(--brown); }
 .skin-b .content .mapsheet button.info:hover:not(:disabled) { border-color: var(--red); }
+/* The conversation card fades only its last line, so a button at the fold still reads as live. */
+.skin-b.fg.talk[data-more] .content { -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 12px), transparent); }
