@@ -34,6 +34,7 @@ const slotsOf = def => Math.max(1, Math.floor(Number(def?.slots) || 1));
 const STYLE = `
 #courier-panel header:has(> button.back){grid-template-columns:minmax(0,1fr) auto auto auto;grid-template-areas:"pips pips pips pips" "title menu back close"}
 #courier-panel header > button.back{grid-area:back}
+@media (min-width:761px){#courier-panel.book footer{height:62px;display:flex;flex-direction:column;justify-content:flex-end}#courier-panel.book:has(> footer:not(:empty)) nav::after{display:none}}
 #courier-panel .palette .maplinks p.note{margin:0;font:italic 15px/1.4 "EB Garamond",Georgia,serif;color:#5a4636;text-align:left}
 #courier-toast{position:fixed;top:64px;left:50%;white-space:pre-wrap;transform:translateX(-50%);max-width:600px;padding:12px 20px;background:#203e32ee;color:#f5efdd;border-radius:10px;z-index:44;font:15px Georgia;pointer-events:none}
 #courier-reminder{position:fixed;right:16px;top:16px;z-index:42;max-width:min(420px,calc(100vw - 32px));display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#203e32ee;color:#f5efdd;border:1px solid #75846c;border-radius:10px;box-shadow:0 6px 28px #0007;font:14px/1.4 system-ui}
