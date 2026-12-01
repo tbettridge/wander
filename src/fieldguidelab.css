@@ -672,3 +672,5 @@ body { overflow: hidden; }
 .fg-cover.skin-c .deco-label { display: block; top: 64%; left: 50%; width: 120px; margin: 46px 0 0 -60px; text-align: center; transform: rotate(-14deg); }
 .fg-cover.skin-c .deco-label::before { content: 'COURIER'; font: 15px "Special Elite", monospace; letter-spacing: .2em; color: #a6492fcc; }
 .skin-b .palette .maplinks button { flex-direction: column; align-items: flex-start; gap: 0; }
+.skin-b .chat p.you { align-self: flex-start; }
+.skin-b.talk .content .actions:has(> button[data-primary]) { position: static; padding: 0; background: none; box-shadow: none; margin: 10px 0 6px; }
