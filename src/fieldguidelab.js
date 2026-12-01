@@ -130,7 +130,7 @@ function startingState() {
     open: true, view: 'round', document: null, focusedJobId: 'trail-notes', near: 'dispatcher', talkMore: false,
     jobs, cupCondition: 'intact', held: ['dispatch-now', 'dispatch-old', 'guide-memory', 'gardener-memory', 'maker-now'],
     compared: { post: true }, hypothesis: false, hints: true,
-    map: startingMap(), mapMode: 'near', mapTool: 'house', mapLabel: '', mapHit: new Map(),
+    map: startingMap(), mapMode: 'near', mapTool: 'house', mapLabel: '', mapHit: new Map(), mapIntro: true,
     pages: [
       { id: 'p1', title: 'My travels', text: 'Ravenkeld: post desk by the well. Ada gave me a note for Tamsin.\nThe road east forks at a white milestone. Keep left for Hollin Dale.', strokes: sketch() },
       { id: 'p2', title: 'Bram’s glasshouse', text: 'South of the well in Hollin Dale. He kept the old receipt for FP-17 in a biscuit tin.', strokes: [] },
@@ -215,22 +215,23 @@ function screen() {
       paint: (ctx, w, hgt) => paintPostedVillageMap(ctx, WORLD.places[0], POSTED_ROADS, 0.5, w, hgt) });
     act('Read the public accounts here', () => setView('stories'));
   } else if (v === 'map') {
+    // The map fills the page. The stamp palette stands beside it, and the explanation shows
+    // once (on a first visit) and afterwards behind the small info button on the map.
     s.title = 'Your map';
-    p('This map starts blank and fills in only where you have been. It does not know where you are: find yourself by the road posts, boards and landmarks you have marked. Choose a stamp, then click the map to mark what you find.');
     const tools = COURIER_STAMPS.map(([kind, label]) => Object.assign(btn(label, () => { state.mapTool = kind; render(); }), { current: state.mapTool === kind, stamp: kind }));
-    tools.push(Object.assign(btn('Rub out', () => { state.mapTool = 'erase'; render(); }), { current: state.mapTool === 'erase' }));
-    const field = { id: 'mapLabel', label: 'Words beside the next stamp (optional)', value: state.mapLabel, inline: true };
+    const rub = Object.assign(btn('Rub out', () => { state.mapTool = 'erase'; render(); }), { current: state.mapTool === 'erase' });
+    const field = { id: 'mapLabel', label: 'Words beside the next stamp', value: state.mapLabel, inline: true };
     s.fields.push(field);
-    s.blocks.push({ type: 'tools', actions: inline(tools), field });
-    s.blocks.push({ type: 'map' });
-    s.blocks.push({ type: 'tools', actions: inline([
-      btn(state.mapMode === 'near' ? 'Show everywhere I have been' : 'Show Ravenkeld', () => { state.mapMode = state.mapMode === 'near' ? 'round' : 'near'; render(); }),
-      btn('Mark the landmark beside me', () => markHere(), { primary: true })]) });
     const unfound = WORLD.places.filter(place => !state.map.arrived.includes(place.key) && !courierMapSeen(state.map, place.x, place.z));
-    if (unfound.length) p('Heard of but not yet found: ' + unfound.map(place => place.name).join(', ') + '.');
-    p(state.map.marks.length + (state.map.marks.length === 1 ? ' mark' : ' marks') + ' of your own on the map.');
-    h('Directions you have been given');
-    card({ icon: '➤', title: 'Directions to Hollin Dale', badge: 'from Tamsin Reed', lines: [DIRECTIONS] });
+    const marks = state.map.marks.length + (state.map.marks.length === 1 ? ' mark' : ' marks') + ' of your own';
+    s.blocks.push({ type: 'mapdesk', tools: inline(tools), rub: inline([rub])[0], field,
+      actions: inline([btn('Mark the landmark beside me', () => markHere(), { primary: true }),
+        btn(state.mapMode === 'near' ? 'Show everywhere I have been' : 'Show only Ravenkeld', () => { state.mapMode = state.mapMode === 'near' ? 'round' : 'near'; render(); })]),
+      links: inline([Object.assign(btn('Directions to Hollin Dale', () => openDoc('Directions to Hollin Dale', DIRECTIONS)), { note: 'from Tamsin Reed' })]),
+      caption: marks + (unfound.length ? ' · Heard of, not yet found: ' + unfound.map(place => place.name).join(', ') : ''),
+      intro: state.mapIntro ? 'This map starts blank and fills in only where you have been. It does not know where you are: find yourself by the road posts, boards and landmarks you have marked. Choose a stamp, then click the map to mark what you find.' : '',
+      introClose: inline([btn('Got it', () => { state.mapIntro = false; render(); })])[0],
+      info: inline([Object.assign(btn('About this map', () => { state.mapIntro = !state.mapIntro; render(); }), { info: true, current: state.mapIntro })])[0] });
   } else if (v === 'people') {
     s.title = 'People on the round';
     p('Everyone you have met or been told about, with the address they gave. Addresses are compass directions from the village well.');
@@ -243,9 +244,9 @@ function screen() {
         else if (j.recipient === role && st === 'delivered') lines.push('Received ' + j.title + ' ✓');
       }
       lines.push(wayLine(role));
-      card({ icon: '☺', title: nameOf(role), badge: ROLE_LABELS[role], lines });
+      card({ icon: nameOf(role).split(' ').map(w => w[0]).join(''), tone: 'person', title: nameOf(role), badge: ROLE_LABELS[role], lines });
     }
-    card({ icon: '✎', title: 'Willa Firth', badge: 'Lighthouse keeper', lines: ['In Firth Lighthouse'] });
+    card({ icon: 'WF', tone: 'person', title: 'Willa Firth', badge: 'Lighthouse keeper', lines: ['In Firth Lighthouse'] });
     p('1 more person is on the round whom you have not heard of yet. Boards and neighbours will name them.');
   } else if (v === 'menu') {
     s.title = 'Menu';
@@ -304,21 +305,22 @@ function screen() {
   } else {
     s.title = 'My notebook';
     const page = state.pages.find(x => x.id === state.pageId) || state.pages[0];
-    act('New page', () => { state.pageId = addNotebookPage({ pages: state.pages }).id; render(); });
-    for (const entry of state.pages) Object.assign(act(entry.title, () => { state.pageId = entry.id; render(); }), { current: entry.id === page.id });
+    // Grouped as a book would be: the pages of the notebook, the pen, then filing.
+    for (const entry of state.pages) Object.assign(act(entry.title, () => { state.pageId = entry.id; render(); }), { current: entry.id === page.id, group: 'pages' });
+    Object.assign(act('New page', () => { state.pageId = addNotebookPage({ pages: state.pages }).id; render(); }), { group: 'pages' });
     s.fields.push({ id: 'title', label: 'Page title', value: page.title }, { id: 'note', label: 'Write a note', value: page.text, multiline: true });
     s.drawing = page;
-    act(state.erase ? 'Use pen' : 'Use eraser', () => { state.erase = !state.erase; render(); });
-    act('Undo last stroke', () => { page.strokes.pop(); render(); }, { disabled: !page.strokes.length });
-    act('Delete this page', () => {
+    Object.assign(act(state.erase ? 'Use pen' : 'Use eraser', () => { state.erase = !state.erase; render(); }), { group: 'pen' });
+    Object.assign(act('Undo last stroke', () => { page.strokes.pop(); render(); }, { disabled: !page.strokes.length }), { group: 'pen' });
+    Object.assign(act('Collected pages (' + state.collected.length + ')', () => setView('library')), { group: 'file' });
+    Object.assign(act('Print / Save as PDF', () => notify('In the game this opens a printable journey book.')), { group: 'file' });
+    Object.assign(act('Export notebook', () => notify('In the game this downloads your notebook as a file.')), { group: 'file' });
+    Object.assign(act('Delete this page', () => {
       if (!confirm('Delete this notebook page?')) return;
       state.pages = state.pages.filter(x => x.id !== page.id);
       if (!state.pages.length) addNotebookPage({ pages: state.pages });
       state.pageId = state.pages[0].id; render();
-    });
-    act('Collected pages (' + state.collected.length + ')', () => setView('library'));
-    act('Print / Save as PDF', () => notify('In the game this opens a printable journey book.'));
-    act('Export notebook', () => notify('In the game this downloads your notebook as a file.'));
+    }), { group: 'danger' });
   }
   return s;
 }
@@ -367,6 +369,11 @@ function fieldChanged(id, value) {
 function primaryAction() { return lastScreen?.buttons.find(a => a.primary && !a.disabled) || null; }
 
 // ---- Drawing the book: the same markup CourierUI.render() builds ---------------------
+// A card's lines, sorted by what they say, so a look can set addresses, standing and
+// wayfinding apart. (CourierUI would tag them where it builds them.)
+const lineKind = text => /^(Address|Sender home address|Recipient home address):/.test(text) ? 'addr'
+  : /^(Here in |You have written directions|No directions)/.test(text) ? 'way'
+  : /✓|^(Waiting for|Has |Received )/.test(text) ? 'status' : '';
 const el = (tag, text = '', className = '') => { const e = document.createElement(tag); e.textContent = text; e.className = className; return e; };
 const DECO = ['cover', 'sheet', 'sheet-l', 'gutter', 'band', 'ribbon', 'stitch', 'folio-l', 'folio-r', 'corner'];
 const FOLIO = { round: 1, map: 2, stories: 3, people: 4, notes: 5, menu: 6, document: 7, library: 8, welcome: 0, conversation: 9 };
@@ -383,6 +390,7 @@ function renderBook(host, skin) {
     if (action.stamp) { const sw = el('canvas', '', 'swatch'); sw.width = sw.height = 40; paintCourierStamp(sw.getContext('2d'), action.stamp, 40, 40); b.prepend(sw); }
     if (action === primary) { b.dataset.primary = 'true'; b.append(el('kbd', '↵')); }
     if (action.send) b.dataset.send = 'true';
+    if (action.group) b.dataset.group = action.group;
     return b;
   };
   const row = (actions, className = 'actions') => { const r = el('div', '', className); for (const a of actions) r.append(make(a)); return r; };
@@ -391,7 +399,7 @@ function renderBook(host, skin) {
   panel.dataset.view = state.view;
   for (const name of DECO) {
     const d = el('div', '', 'deco deco-' + name); d.setAttribute('aria-hidden', 'true');
-    if (name === 'folio-l') d.textContent = 'ii'; if (name === 'folio-r') d.textContent = String(FOLIO[state.view] * 2 + 7);
+    if (name === 'folio-l') d.textContent = String(FOLIO[state.view] * 2 + 6); if (name === 'folio-r') d.textContent = String(FOLIO[state.view] * 2 + 7);
     panel.append(d);
   }
   const header = el('header'), title = el('h2', s.title);
@@ -426,7 +434,7 @@ function renderBook(host, skin) {
     } else if (block.type === 'card') {
       const c = el('div', '', 'card ' + (block.tone || '')), main = el('div', '', 'main'), head = el('div', block.title, 'title');
       if (block.badge) head.append(el('span', block.badge, 'badge'));
-      main.append(head); for (const text of block.lines.filter(Boolean)) main.append(el('div', text, 'line'));
+      main.append(head); for (const text of block.lines.filter(Boolean)) main.append(el('div', text, 'line ' + lineKind(text)));
       if (block.icon) c.append(el('div', block.icon, 'icon'));
       c.append(main); if (block.actions.length) c.append(row(block.actions, 'side')); content.append(c);
     } else if (block.type === 'thread') {
@@ -460,6 +468,45 @@ function renderBook(host, skin) {
       const hit = { projection, width: 1000, height: 600 };
       canvas.onpointerdown = event => { const r = canvas.getBoundingClientRect(); mapClick(hit, (event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height); };
       content.append(canvas);
+    } else if (block.type === 'mapdesk') {
+      const desk = el('div', '', 'mapdesk'), palette = el('div', '', 'palette'), sheet = el('div', '', 'mapsheet');
+      palette.setAttribute('aria-label', 'Stamps and map actions');
+      const stamps = row(block.tools, 'stamps'); stamps.setAttribute('role', 'group'); stamps.setAttribute('aria-label', 'Choose a stamp');
+      const words = fieldInput(block.field);
+      const rubRow = row([block.rub], 'erase');
+      palette.append(el('h4', 'Stamps'), stamps, words, rubRow, el('h4', 'On the road'), row(block.actions, 'mapacts'));
+      if (block.links.length) {
+        palette.append(el('h4', 'Directions given'));
+        const list = el('div', '', 'maplinks');
+        for (const link of block.links) { const b = make(link); if (link.note) b.append(el('small', link.note)); list.append(b); }
+        palette.append(list);
+      }
+      const canvas = el('canvas', '', 'map'); canvas.setAttribute('aria-label', 'Your map. Click to place the chosen stamp.');
+      const hit = { projection: null, width: 1000, height: 600 };
+      const paint = (w, h) => {
+        const ratio = Math.min(2, window.devicePixelRatio || 1);
+        canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio);
+        const ctx = canvas.getContext('2d'); ctx.setTransform?.(ratio, 0, 0, ratio, 0, 0);
+        hit.projection = paintCourierMap(ctx, WORLD, state.map, state.mapMode, w, h); hit.width = w; hit.height = h;
+      };
+      canvas.onpointerdown = event => { const r = canvas.getBoundingClientRect(); mapClick(hit, (event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height); };
+      const info = make(block.info); info.classList.add('info'); info.setAttribute('aria-label', 'About this map'); info.setAttribute('aria-expanded', String(!!block.intro)); info.textContent = 'i';
+      sheet.append(canvas, info, el('p', block.caption, 'caption'));
+      if (block.intro) {
+        const slip = el('div', '', 'intro'); slip.setAttribute('role', 'note');
+        slip.append(el('p', block.intro), make(block.introClose)); sheet.append(slip);
+      }
+      desk.append(sheet, palette); content.append(desk);
+      host._mapObserver?.disconnect();
+      if (typeof ResizeObserver === 'function') {
+        let last = '';
+        host._mapObserver = new ResizeObserver(() => {
+          const w = Math.max(160, Math.floor(canvas.clientWidth)), h = Math.max(140, Math.floor(canvas.clientHeight));
+          if (w + 'x' + h !== last) { last = w + 'x' + h; paint(w, h); }
+        });
+        host._mapObserver.observe(canvas);
+      }
+      paint(1000, 600);
     } else if (block.type === 'chat') {
       const chat = el('div', '', 'chat');
       for (const m of block.messages) chat.append(el('p', m.text, m.role === 'user' ? 'you' : ''));
