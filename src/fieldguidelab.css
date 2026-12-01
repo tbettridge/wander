@@ -823,3 +823,7 @@ body { overflow: hidden; }
 .skin-b .content .mapsheet button.info:hover:not(:disabled) { border-color: var(--red); }
 /* The conversation card fades only its last line, so a button at the fold still reads as live. */
 .skin-b.fg.talk[data-more] .content { -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 12px), transparent); }
+/* On a phone, a message under the page pushes the catchword up above it rather than onto it. */
+@container (max-width: 760px) {
+  .skin-b.fg[data-more]:has(> footer:not(:empty)) .body::after { right: 28px; bottom: 6px; padding-left: 8px; background: var(--paper); }
+}
