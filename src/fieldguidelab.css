@@ -662,6 +662,7 @@ body { overflow: hidden; }
   .skin-b .palette { order: 3; overflow: visible; }
   .skin-b .mapsheet .intro { order: 4; margin: 0; }
   .skin-b .mapdesk { grid-template-columns: 1fr; }
+  .skin-b .palette .mapacts { bottom: -12px; padding-bottom: 12px; z-index: 3; }
   /* Phone page foot: the status line, then the catchword and folio on their own row. */
   .skin-b footer { padding: 2px 28px 28px 18px; }
   .skin-b.fg[data-more] .body::after { right: 64px; bottom: -48px; }
