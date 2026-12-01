@@ -121,6 +121,44 @@ function sketch() {
   return [line(wobble(0.12, 0.72, 0.48, 0.5)), line(wobble(0.48, 0.5, 0.86, 0.34)), line(wobble(0.48, 0.5, 0.62, 0.86)),
     line(circle(0.12, 0.72, 0.05)), line(circle(0.86, 0.34, 0.05)), line(wobble(0.66, 0.4, 0.7, 0.46, 4)), line(wobble(0.7, 0.4, 0.66, 0.46, 4))];
 }
+// A story card shows whole sentences up to about 190 characters, never a word cut in half.
+function excerpt(text, max = 190) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max), end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('.” '), cut.lastIndexOf('? '));
+  if (end > 60) return cut.slice(0, end + (cut[end + 1] === '”' ? 2 : 1)) + ' …';
+  return cut.slice(0, cut.lastIndexOf(' ')) + ' …';
+}
+// The left page's margin note: a few quiet lines about the open chapter, as a printed
+// guide would carry beneath its contents. Looks that don't show it hide it.
+function marginNote(screen) {
+  const v = state.view, lines = [];
+  let head = '';
+  if (v === 'round') {
+    const carrying = JOBS.filter(j => state.jobs[j.id] === 'active'), next = carrying[0];
+    head = 'This round';
+    lines.push(delivered() + ' of ' + JOBS.length + ' delivered', 'In your satchel: ' + carrying.length + ' of 3');
+    if (next) lines.push('Next: ' + nameOf(next.recipient) + ', ' + placeOf(next.recipient));
+  } else if (v === 'map') {
+    const desk = screen.blocks.find(b => b.type === 'mapdesk');
+    head = 'On this map';
+    if (desk) lines.push(...desk.caption.split(' · '));
+  } else if (v === 'stories') {
+    head = 'Accounts';
+    lines.push(state.held.length + ' accounts in hand', Object.keys(state.compared).length + ' of 2 sets compared');
+  } else if (v === 'people') {
+    head = 'Index of names';
+    for (const role of ['dispatcher', 'guide', 'gardener', 'potter', 'archivist']) lines.push(nameOf(role) + ' · ' + placeOf(role));
+  } else if (v === 'notes') {
+    head = 'Pages written';
+    for (const page of state.pages) lines.push((page.id === state.pageId ? '☞ ' : '') + page.title);
+    lines.push(state.collected.length + ' pages collected');
+  }
+  if (!lines.length) return null;
+  const box = el('div', '', 'margin'); box.setAttribute('aria-hidden', 'true');
+  box.append(el('h4', head));
+  for (const line of lines) box.append(el('p', line));
+  return box;
+}
 function startingState() {
   const jobs = {
     'village-note': 'delivered', 'first-letter': 'delivered', 'platform-seeds': 'active', 'platform-cup': 'active',
@@ -281,7 +319,7 @@ function screen() {
       const accounts = halves.map(({ id, held }) => {
         if (!held) return { found: false, title: 'A second account', text: hint };
         const doc = ACCOUNTS[id], text = fill(doc.text);
-        return { found: true, title: doc.title, text: text.length > 150 ? text.slice(0, 147) + '…' : text,
+        return { found: true, title: doc.title, text: excerpt(text),
           action: inline([btn('Open: ' + doc.title, () => openDoc(doc.title, text))])[0] };
       }).sort((a, b) => Number(b.found) - Number(a.found));
       const compare = compared ? null : inline([btn('Compare: ' + thread.title, () => { state.compared[thread.id] = true; notify('You lay the two accounts side by side. ' + thread.comparison); }, { disabled: !ready, primary: ready })])[0];
@@ -546,10 +584,14 @@ function renderBook(host, skin) {
       const b = el('button', '', id === state.view ? 'current' : ''); b.append(el('kbd', String(i + 1)), el('span', label));
       b.onclick = () => setView(id); nav.append(b);
     });
+    const margin = marginNote(s); if (margin) nav.append(margin);
     body.append(nav, content); panel.append(header, body, footer);
   }
   host.replaceChildren(panel); host.dataset.view = state.view;
   content.scrollTop = scroll;
+  // A catchword under the page says when the chapter carries on below the fold.
+  const more = () => { panel.toggleAttribute('data-more', content.scrollHeight - content.clientHeight - content.scrollTop > 8); };
+  content.addEventListener('scroll', more, { passive: true }); requestAnimationFrame(more);
   const target = focus ? panel.querySelector('[data-field="' + focus + '"]') : null;
   if (target) { target.focus({ preventScroll: true }); if (selection != null) target.setSelectionRange?.(selection, selection); }
 }
