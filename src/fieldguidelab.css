@@ -539,7 +539,12 @@ body { overflow: hidden; }
 .skin-b nav .margin-intro { margin-top: 16px; padding: 10px 12px 8px; border: 3px double #5a3a28b3; background: #fbf5e3; box-shadow: 0 3px 10px #3a221426; }
 .skin-b nav .margin-intro h4 { color: var(--red); }
 .skin-b nav .margin-intro p { font-style: normal; color: var(--ink); font-size: 15.5px; }
-.skin-b nav .margin-intro button { margin-top: 4px; }
+.skin-b nav .margin-intro { margin-top: 0; }
+.skin-b nav .margin:has(.margin-intro) { background: none; padding-top: 0; margin-top: 26px; }
+.skin-b nav .margin-intro p { font-size: 15px; line-height: 1.4; }
+.skin-b nav .margin-intro button { counter-increment: none; width: auto; margin-top: 6px; padding: 1px 2px; font: 16px "EB Garamond", Georgia, serif; color: var(--red); border-bottom: 1px solid #8c2f1f59; }
+.skin-b nav .margin-intro button::after, .skin-b nav .margin-intro button::before { content: none; }
+.skin-b .palette .maplinks button { overflow: visible; }
 .skin-b.fg[data-view="map"] nav::after { display: none; }
 .skin-b nav .margin p.current { color: var(--red); }
 /* Stamps: the chosen one wears the contents' "you are here" band, not a link's underline. */

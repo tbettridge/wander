@@ -146,7 +146,6 @@ function marginNote(screen) {
       // The first-visit explanation sits in the margin beside the map, never over it.
       const box = el('div', '', 'margin'), note = el('div', '', 'margin-intro'), ok = el('button', 'Got it');
       note.setAttribute('role', 'note'); ok.onclick = () => { state.mapIntro = false; render(); };
-      box.append(el('h4', head)); for (const line of lines) box.append(el('p', line));
       note.append(el('h4', 'About this map'), el('p', desk.intro), ok); box.append(note);
       return box;
     }
