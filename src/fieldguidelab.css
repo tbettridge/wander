@@ -587,7 +587,7 @@ body { overflow: hidden; }
 .skin-b .content button:not([data-primary]):not(.current), .skin-b .palette .mapacts button:not([data-primary]), .skin-b .palette .maplinks button, .skin-b .palette .erase button, .skin-b nav .margin-intro button {
   border-bottom: none; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: #8c2f1f66; width: fit-content; }
 .skin-b .content button:not([data-primary]):hover:not(:disabled), .skin-b .palette button:not([data-primary]):hover:not(:disabled) { text-decoration-color: var(--red); }
-.skin-b .content [data-row="pages"] button { text-decoration: none; }
+.skin-b .content [data-row="pages"] button, .skin-b .palette .stamps button { text-decoration: none; }
 .skin-b .palette .maplinks small { text-decoration: none; display: block; }
 /* The sticky action gets its own strip with a rule, and the page fade is a mask that ends above it. */
 .skin-b .content::after { content: none; }
