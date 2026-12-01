@@ -632,7 +632,9 @@ function renderAll({ except = null } = {}) {
   }
   fitCompare();
 }
-function render() { renderAll(); syncControls(); }
+function render() { renderAll(); syncControls(); fitCompare(); }
+// The lab bar's height changes when its description wraps; keep the stage below it.
+if (typeof ResizeObserver === 'function') { const bar = document.querySelector('.lab-bar'); if (bar) new ResizeObserver(() => fitCompare()).observe(bar); }
 function fitCompare() {
   const bar = document.querySelector('.lab-bar');
   if (bar) document.documentElement.style.setProperty('--bar', bar.offsetHeight + 'px');

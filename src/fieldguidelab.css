@@ -670,3 +670,4 @@ body { overflow: hidden; }
 .fg-cover.skin-c .deco-stitch { display: block; top: 64%; left: 50%; width: 120px; height: 120px; margin-left: -60px; border: 3px double #a6492fb3; border-radius: 50%; transform: rotate(-14deg); }
 .fg-cover.skin-c .deco-label { display: block; top: 64%; left: 50%; width: 120px; margin: 46px 0 0 -60px; text-align: center; transform: rotate(-14deg); }
 .fg-cover.skin-c .deco-label::before { content: 'COURIER'; font: 15px "Special Elite", monospace; letter-spacing: .2em; color: #a6492fcc; }
+.skin-b .palette .maplinks button { flex-direction: column; align-items: flex-start; gap: 0; }
