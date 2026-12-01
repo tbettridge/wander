@@ -44,6 +44,8 @@ const ui = new CourierUI({ controller, notebook: { book, lastError: null, save: 
 ui.flush = () => Promise.resolve(true);
 window.ui = ui;
 const q = new URLSearchParams(location.search);
+if (q.get('talk')) Object.assign(ui.population, { dialogueOpen: true, conversationNpcId: 'npc:dispatcher',
+  dialogueSnapshot: () => ({ messages: [{ role: 'npc', text: 'Morning. You must be the new courier. There is a note for the trail guide if you want a short first errand.' }, { role: 'user', text: 'Where does the guide live?' }, { role: 'npc', text: 'Two doors east of the well, the house with the green door.' }] }) });
 if (q.get('easy')) { ui.open('welcome'); ui.chooseWelcome('easy'); }
 ui.open(q.get('view') || 'round');
 </script></body></html>

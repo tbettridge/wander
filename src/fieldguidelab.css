@@ -818,3 +818,6 @@ body { overflow: hidden; }
 .skin-b .palette .maplinks button { flex-direction: column; align-items: flex-start; gap: 0; }
 .skin-b .chat p.you { align-self: flex-start; }
 .skin-b.talk .content .actions:has(> button[data-primary]) { position: static; padding: 0; background: none; box-shadow: none; margin: 10px 0 6px; }
+/* The map's info button stays a round "i" when closed too (the link rule would narrow it). */
+.skin-b .content .mapsheet button.info { width: 28px; padding: 0; text-decoration: none; border: 1px solid var(--brown); }
+.skin-b .content .mapsheet button.info:hover:not(:disabled) { border-color: var(--red); }
