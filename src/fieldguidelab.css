@@ -481,7 +481,7 @@ body { overflow: hidden; }
 /* The one action Enter runs stays in view while its chapter is on the page. */
 /* When it would scroll out of view, that row rests on the page foot above a hairline. */
 .skin-b .content .actions:has(> button[data-primary]) { position: sticky; bottom: -30px; z-index: 3; margin: 12px 0 0; padding: 10px 0 40px; background: #f2e9d1; box-shadow: 0 -14px 14px -6px #f2e9d1; }
-.skin-b .content { -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
+.skin-b .content { -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 10px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 10px), transparent); }
 .skin-b .guide .actions:has(> button[data-primary]) { position: static; padding-top: 0; background: none; margin-top: 10px; }
 /* No scrollbar on a printed page: a catchword under the text says it carries on. */
 .skin-b .content, .skin-b .palette { scrollbar-width: none; }
@@ -506,8 +506,7 @@ body { overflow: hidden; }
 /* Story: one hairline frame per account, whole sentences, a balanced finding. */
 .skin-b .account { outline: none; border-color: #5a3a2866; box-shadow: 0 1px 2px #3a22141a; }
 .skin-b .thread .finding { text-wrap: balance; }
-/* Notebook: the drawing fills the page width; Delete is quiet and set apart. */
-.skin-b canvas.draw { width: 100%; max-width: 100%; }
+/* Notebook: Delete is quiet and set apart. */
 .skin-b .actions [data-group="danger"] { font-style: italic; }
 /* Conversation: a leaf from a pad tucked over the scene, perforated along the top with
    a red margin rule; your own lines are dashes, as in printed dialogue. */
