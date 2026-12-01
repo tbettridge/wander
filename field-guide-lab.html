@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Field Guide Lab</title>
+<!-- Lab-only web fonts. If a direction is picked, these would be self-hosted
+     (all are under the SIL Open Font License) rather than loaded from Google. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=IM+Fell+English+SC&family=Kalam:wght@400;700&family=Special+Elite&display=swap">
+<link rel="stylesheet" href="./src/fieldguidelab.css">
+</head>
+<body>
+<div class="lab-bar">
+  <div class="lab-row">
+    <strong class="lab-title">Field guide lab</strong>
+    <div class="lab-skins" id="skins" role="group" aria-label="Book design"></div>
+    <button id="compare" class="lab-compare" aria-pressed="false">All side by side</button>
+    <label class="lab-jump">Page <select id="jump" aria-label="Turn to a page"></select></label>
+    <button id="reset" class="lab-reset" title="Put the mock round back as it started">Reset</button>
+  </div>
+  <p class="lab-about" id="about"></p>
+  <p class="lab-keys">Keys as in the game: <kbd>1</kbd>–<kbd>5</kbd> or <kbd>←</kbd><kbd>→</kbd> turn pages, <kbd>Enter</kbd> does the highlighted action, <kbd>Esc</kbd> or <kbd>N</kbd> closes, <kbd>N</kbd> opens.</p>
+</div>
+<main id="stage" class="lab-stage" aria-label="The book"></main>
+<div id="fg-stamp" aria-hidden="true"></div>
+<script type="module" src="./src/fieldguidelab.js"></script>
+</body>
+</html>
