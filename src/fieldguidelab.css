@@ -479,8 +479,8 @@ body { overflow: hidden; }
 .skin-b .card .title { font: 600 19px "EB Garamond", Georgia, serif; font-variant: normal; letter-spacing: 0; }
 .skin-b .card .line.way { color: #66574a; font-style: italic; }
 /* The one action Enter runs stays in view while its chapter is on the page. */
-.skin-b .content button[data-primary] { position: sticky; bottom: 22px; z-index: 3; }
-.skin-b .palette button[data-primary] { bottom: 0; }
+.skin-b .content .actions:has(> button[data-primary]) { position: sticky; bottom: 20px; z-index: 3; padding-top: 12px; margin-top: 0; background: linear-gradient(#f2e9d100, #f2e9d1 12px); }
+.skin-b .guide .actions:has(> button[data-primary]) { position: static; padding-top: 0; background: none; margin-top: 10px; }
 /* No scrollbar on a printed page: a catchword under the text says it carries on. */
 .skin-b .content, .skin-b .palette { scrollbar-width: none; }
 .skin-b .content::-webkit-scrollbar, .skin-b .palette::-webkit-scrollbar { display: none; }
