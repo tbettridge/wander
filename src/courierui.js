@@ -1,6 +1,7 @@
 import { COURIER_EVIDENCE, COURIER_ENDING, courierText, courierCompass } from './couriercontent.mjs';
 import { STORY_GLITCHES, STORY_TELLS, beatDone, beatOpen, storyThreads } from './courierstory.mjs';
 const storyAccount = id => STORY_TELLS.find(tell => tell.accounts.length === 1 && tell.accounts[0] === id) || null;
+import { COURIER_BOOK_STYLE } from './courierbookstyle.mjs';
 import { addNotebookPage, collectNotebookPage, notebookStroke, paintNotebookDrawing, notebookPrintHtml } from './notebook.mjs';
 import { COURIER_STAMPS, createCourierMap, revealCourierMap, courierMapSeen, addCourierMark,
   removeCourierMarkNear, paintCourierMap, paintCourierStamp, paintPostedVillageMap } from './couriermap.mjs';
@@ -9,6 +10,16 @@ const element = (tag, text = '', className = '') => {
   const el = document.createElement(tag); el.textContent = text; el.className = className; return el;
 };
 const button = (label, run, disabled = false) => ({ label, run, disabled });
+// A card's lines by what they say, so the printed page can set addresses and way-finding apart.
+const lineKind = text => /^(Address|Sender home address|Recipient home address):/.test(text) ? 'addr'
+  : /^(Here in |Here at |You have written directions|No directions)/.test(text) ? 'way'
+  : /✓|^(Waiting for|Has |Received )/.test(text) ? 'status' : '';
+// The printed book's furniture: page sheets, gutter, ribbon and page numbers (folios).
+const BOOK_DECO = ['sheet', 'sheet-l', 'gutter', 'ribbon', 'folio-l', 'folio-r'];
+const BOOK_FOLIO = { welcome: 0, round: 1, map: 2, stories: 3, people: 4, notes: 5, menu: 6, document: 7, library: 8, conversation: 9 };
+const MAP_INTRO_KEY = 'first-post-map-intro-seen';
+const storedFlag = key => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+const storeFlag = key => { try { localStorage.setItem(key, '1'); } catch { /* private window: shown again next time */ } };
 // The book's pages, in ribbon order; the number keys 1–5 turn to them.
 export const COURIER_TABS = Object.freeze([['round', 'Round'], ['map', 'Map'], ['stories', 'Story'], ['people', 'People'], ['notes', 'Notebook']]);
 // Older names for pages that were merged, so every caller still lands somewhere.
@@ -18,80 +29,12 @@ const CARGO_ICONS = { letter: '✉', basket: '🧺', parcel: '📦' };
 // What a thing looks like in the satchel: the lighthouse's oil and lamp glass by their own marks.
 const cargoIcon = def => def.cargo === 'oil' ? '🛢️' : def.cargo === 'glass' ? '🔦' : def.fragile ? '☕' : CARGO_ICONS[def.kind] || '📦';
 const slotsOf = def => Math.max(1, Math.floor(Number(def?.slots) || 1));
+// The book itself (#courier-panel) is styled by COURIER_BOOK_STYLE, built from the field guide
+// lab's look B; these are the pieces around it: toast, reminder, HUD, prompt, arrival, stamp.
 const STYLE = `
-#courier-panel{position:fixed;inset:5vh max(12px,calc((100vw - 1080px)/2));z-index:45;color:#25352e;display:none;flex-direction:column;font:16px/1.5 Georgia,serif;overflow:hidden;border:1px solid #6d5a3c;border-radius:8px 16px 16px 8px;box-shadow:0 14px 80px #000a;background:#f5efdd linear-gradient(90deg,#d9cdaa 0,#efe7d0 14px,#f5efdd 40px)}
-#courier-panel header{padding:11px 16px 11px 22px;display:flex;gap:10px;align-items:center;background:#203e32;color:#f5efdd}
-#courier-panel h2{font-size:22px;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#courier-panel h2 small{font:13px system-ui;opacity:.8;margin-left:10px}
-#courier-panel .body{display:flex;flex:1;min-height:0}
-#courier-panel nav{display:flex;flex-direction:column;gap:7px;padding:18px 0 18px 14px;width:148px;flex:none;border-right:1px solid #75846c55}
-#courier-panel nav button{text-align:left;border-radius:8px 0 0 8px;border-right:none;padding:10px 12px;font:16px Georgia,serif;display:flex;gap:9px;align-items:center}
-#courier-panel nav button.current{background:#203e32;color:#f5efdd;border-color:#203e32;box-shadow:-3px 2px 6px #0003}
-#courier-panel button{background:#e5ddc5;border:1px solid #859380;border-radius:7px;padding:8px 12px;color:#25352e;cursor:pointer;font:14px system-ui}
-#courier-panel button:disabled{opacity:.45;cursor:default}
-#courier-panel button:focus-visible{outline:3px solid #b88437}
-#courier-panel button.primary{background:#203e32;color:#f5efdd;border-color:#203e32;font-weight:600}
-#courier-panel button.current{background:#b88437;color:#fff8e6;border-color:#8f6524}
-#courier-panel kbd{font:12px system-ui;background:#fbf7ea;color:#25352e;border:1px solid #859380;border-bottom-width:2px;border-radius:4px;padding:0 6px;min-width:10px;text-align:center}
-#courier-panel button.primary kbd,#courier-panel nav button.current kbd{background:transparent;color:inherit;border-color:#f5efdd88;margin-left:8px}
-#courier-panel nav button kbd{margin-left:0}
-#courier-panel .content{padding:14px 24px;overflow:hidden auto;flex:1;min-height:0}
-#courier-panel .content.turn{animation:courier-turn .18s ease-out}
-@keyframes courier-turn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){#courier-panel .content.turn{animation:none}}
-#courier-panel p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
-#courier-panel h3{font:bold 14px system-ui;margin:18px 0 6px;color:#3d5a49;text-transform:uppercase;letter-spacing:.05em}
-#courier-panel .actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-#courier-panel input,#courier-panel textarea{font:16px/1.5 Georgia,serif;color:#25352e;background:#faf6e9;border:1px solid #a2aa90;border-radius:6px;padding:10px;box-sizing:border-box;width:100%;margin:5px 0}
-#courier-panel textarea{min-height:100px}
-#courier-panel canvas.draw{display:block;width:min(100%,53.33vh);height:auto;aspect-ratio:5/3;margin:8px auto;border:1px solid #a2aa90;touch-action:none;background:#faf6e9}
-#courier-panel canvas.posted{display:block;width:auto;max-width:100%;max-height:50vh;aspect-ratio:3/2;margin:4px auto 10px;border:1px solid #a2aa90;border-radius:6px;box-shadow:0 2px 8px rgba(40,30,10,.18)}
-#courier-panel canvas.map{display:block;width:auto;max-width:100%;max-height:56vh;aspect-ratio:5/3;margin:0 auto;border:1px solid #a2aa90;border-radius:6px;cursor:crosshair;touch-action:none}
-#courier-panel canvas.swatch{width:20px;height:20px;flex:none}
-#courier-panel footer{padding:7px 20px;border-top:1px solid #75846c55;font:12px system-ui;white-space:pre-wrap;min-height:18px}
-#courier-panel .guide{padding:13px 16px;background:#e9e2cd;border-left:5px solid #b88437;border-radius:5px;margin:2px 0 8px}
-#courier-panel .guide strong{display:block;font-size:18px;margin-bottom:2px}
-#courier-panel .guide p{margin:4px 0}
-#courier-panel .card{display:flex;gap:12px;align-items:flex-start;padding:11px 14px;margin:9px 0;background:#fbf7ea;border:1px solid #b9ad8a;border-radius:8px;box-shadow:0 2px 5px #0001}
-#courier-panel .card.current{border-color:#b88437;box-shadow:0 0 0 2px #b8843766}
-#courier-panel .card.active{border-left:5px solid #a6492f}
-#courier-panel .card .icon{font-size:24px;line-height:1.25;width:30px;text-align:center;flex:none}
-#courier-panel .card .main{flex:1;min-width:0}
-#courier-panel .card .title{font-weight:bold;font-size:17px}
-#courier-panel .badge{font:12px system-ui;background:#e5ddc5;border-radius:999px;padding:2px 9px;margin-left:8px;vertical-align:middle;white-space:nowrap}
-#courier-panel .card .line{margin:2px 0;white-space:pre-wrap;overflow-wrap:anywhere}
-#courier-panel .card .side{display:flex;flex-direction:column;gap:6px;flex:none;align-items:stretch}
-#courier-panel .pips{display:flex;gap:4px;align-items:center;font:13px system-ui;white-space:nowrap}
-#courier-panel .pip{width:10px;height:10px;border-radius:50%;border:1.5px solid #f5efddaa}
-#courier-panel .pip.on{background:#d8a24a;border-color:#d8a24a}
-#courier-panel .pips span{margin-left:6px;opacity:.9}
-#courier-panel .thread{margin:6px 0 20px}
-#courier-panel .thread .pair{display:grid;grid-template-columns:1fr 46px 1fr;align-items:stretch}
-#courier-panel .account{padding:10px 12px;background:#fbf7ea;border:1px solid #b9ad8a;border-radius:5px;box-shadow:0 3px 8px #0002;transform:rotate(-.5deg)}
-#courier-panel .account:last-child{transform:rotate(.6deg)}
-#courier-panel .account.missing{border-style:dashed;background:transparent;box-shadow:none;color:#6c6a55}
-#courier-panel .account b{display:block}
-#courier-panel .account p{margin:4px 0;font-size:14px;line-height:1.4}
-#courier-panel .thread .tie{align-self:center;border-top:3px dashed #b9ad8a}
-#courier-panel .thread .tie.tied{border-top:3px solid #a6492f}
-#courier-panel .thread .finding{margin-top:10px;padding:8px 12px;border-left:4px solid #a6492f;background:#f0e2cf}
-#courier-panel .keys{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:10px 0;align-items:center}
-#courier-panel .keys kbd{justify-self:start;font-size:13px;padding:1px 8px}
-#courier-panel .tools{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}
-#courier-panel .tools button{padding:5px 9px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-#courier-panel .tools input{flex:1 1 220px;width:auto;margin:0;padding:6px 10px;font-size:15px}
-#courier-panel .chat{display:flex;flex-direction:column;gap:6px;max-height:24vh;overflow:auto;margin-bottom:6px}
-#courier-panel .chat p{margin:0;padding:8px 12px;border-radius:10px 10px 10px 3px;background:#fbf7ea;border:1px solid #cfc5a6;max-width:88%;align-self:flex-start}
-#courier-panel .chat p.you{align-self:flex-end;background:#dfe6d2;border-radius:10px 10px 3px 10px}
-#courier-panel .chat p.busy{font-style:italic;opacity:.7}
-#courier-panel .say{display:flex;gap:8px;padding:8px 16px 10px;border-top:1px solid #75846c55}
-#courier-panel .say input{flex:1;margin:0}
-#courier-panel.talk{top:auto;bottom:3vh;left:50%;right:auto;transform:translateX(-50%);width:min(780px,calc(100vw - 24px));max-height:58vh;border-radius:14px;background:#f5efddf7}
-#courier-panel.talk header{padding:8px 14px 8px 18px}
-#courier-panel.talk h2{font-size:19px}
-#courier-panel.talk .content{padding:10px 16px 4px}
-#courier-panel.talk .card{margin:6px 0;padding:8px 12px}
-@media (max-width:760px){#courier-panel .body{flex-direction:column}#courier-panel nav{flex-direction:row;flex-wrap:wrap;width:auto;padding:8px 12px;border-right:none;border-bottom:1px solid #75846c55}#courier-panel nav button{border-radius:7px;border-right:1px solid #859380}#courier-panel .card{flex-wrap:wrap}#courier-panel .pips span{display:none}}
+#courier-panel header:has(> button.back){grid-template-columns:minmax(0,1fr) auto auto auto;grid-template-areas:"pips pips pips pips" "title menu back close"}
+#courier-panel header > button.back{grid-area:back}
+#courier-panel .palette .maplinks p.note{margin:0;font:italic 15px/1.4 "EB Garamond",Georgia,serif;color:#5a4636;text-align:left}
 #courier-toast{position:fixed;top:64px;left:50%;white-space:pre-wrap;transform:translateX(-50%);max-width:600px;padding:12px 20px;background:#203e32ee;color:#f5efdd;border-radius:10px;z-index:44;font:15px Georgia;pointer-events:none}
 #courier-reminder{position:fixed;right:16px;top:16px;z-index:42;max-width:min(420px,calc(100vw - 32px));display:flex;align-items:flex-start;gap:10px;padding:12px 14px;background:#203e32ee;color:#f5efdd;border:1px solid #75846c;border-radius:10px;box-shadow:0 6px 28px #0007;font:14px/1.4 system-ui}
 #courier-reminder .courier-reminder-copy{flex:1;min-width:0}
@@ -132,7 +75,7 @@ export class CourierUI {
     this.revision = 0; this.keyboard = false; this.shift = false; this.editorTimer = null;
     this.focusedJobId = null; this.reminderDismissed = false;
     this.mapMode = 'near'; this.mapTool = 'house'; this.mapLabel = ''; this.mapHit = null; this.lastReveal = null;
-    const style = element('style'); style.textContent = STYLE; document.head.append(style); this.style = style;
+    const style = element('style'); style.textContent = COURIER_BOOK_STYLE + STYLE; document.head.append(style); this.style = style;
     this.panel = element('section'); this.panel.id = 'courier-panel'; this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-modal', 'true'); this.panel.setAttribute('aria-label', 'First Post journey book');
     this.panel.addEventListener('click', e => e.stopPropagation());
@@ -980,8 +923,9 @@ export class CourierUI {
     } else {
       screen.title = 'My notebook';
       const page = this.editPage();
-      act('New page', () => { this.pageId = addNotebookPage(this.notebook.book).id; this.markEdited(); this.render(); });
-      for (const entry of this.notebook.book.pages) act(entry.title, () => { this.pageId = entry.id; this.render(); });
+      // `group` sorts the notebook's links into rows for the desktop book; VR reads them flat.
+      Object.assign(act('New page', () => { this.pageId = addNotebookPage(this.notebook.book).id; this.markEdited(); this.render(); }), { group: 'pages' });
+      for (const entry of this.notebook.book.pages) Object.assign(act(entry.title, () => { this.pageId = entry.id; this.render(); }), { group: 'pages', current: entry.id === page?.id });
       if (page) {
         screen.fields.push({ id: 'title', label: 'Page title', value: page.title }, { id: 'note', label: 'Write a note', value: page.text, multiline: true });
         screen.drawing = page;
@@ -991,8 +935,8 @@ export class CourierUI {
             this.action(await this.controller.shareJourney(this.npcId(), page.text)); this.flush(); this.render();
           });
         }
-        act(this.erase ? 'Use pen' : 'Use eraser', () => { this.erase = !this.erase; this.render(); });
-        act('Undo last stroke', () => { page.strokes.pop(); this.markEdited(); this.render(); }, { disabled: !page.strokes.length });
+        Object.assign(act(this.erase ? 'Use pen' : 'Use eraser', () => { this.erase = !this.erase; this.render(); }), { group: 'pen' });
+        Object.assign(act('Undo last stroke', () => { page.strokes.pop(); this.markEdited(); this.render(); }, { disabled: !page.strokes.length }), { group: 'pen' });
         act('Delete this page', () => {
           if (!this.renderer.xr.isPresenting && !confirm('Delete this notebook page?')) return;
           if (this.renderer.xr.isPresenting && !this.deleteConfirm) { this.deleteConfirm = true; this.notify('Select Delete this page again to confirm.'); return this.render(); }
@@ -1043,10 +987,18 @@ export class CourierUI {
       if (action.stamp) { const swatch = element('canvas', '', 'swatch'); swatch.width = swatch.height = 40; paintCourierStamp(swatch.getContext('2d'), action.stamp, 40, 40); b.prepend(swatch); }
       if (action === this.primaryAction) { b.dataset.primary = 'true'; b.append(element('kbd', '↵')); }
       if (action.send) b.dataset.send = 'true';
+      if (action.group) b.dataset.group = action.group;
       return b;
     };
     const row = (actions, className = 'actions') => { const el = element('div', '', className); for (const action of actions) el.append(make(action)); return el; };
-    this.panel.className = talk ? 'talk' : 'book'; this.panel.replaceChildren();
+    this.mapObserver?.disconnect(); this.mapObserver = null;
+    this.panel.className = talk ? 'talk' : 'book'; this.panel.dataset.view = this.view; this.panel.replaceChildren();
+    for (const name of BOOK_DECO) {
+      const deco = element('div', '', 'deco deco-' + name); deco.setAttribute('aria-hidden', 'true');
+      if (name === 'folio-l') deco.textContent = String((BOOK_FOLIO[this.view] ?? 7) * 2 + 6);
+      if (name === 'folio-r') deco.textContent = String((BOOK_FOLIO[this.view] ?? 7) * 2 + 7);
+      this.panel.append(deco);
+    }
     const header = element('header'), title = element('h2', screen.title);
     if (screen.subtitle) title.append(element('small', screen.subtitle));
     header.append(title);
@@ -1058,10 +1010,10 @@ export class CourierUI {
     }
     if (talk) { const book = element('button', 'Open book'); book.onclick = () => this.setView('round'); header.append(book); }
     else {
-      if (this.population.dialogueOpen) { const back = element('button', 'Back to talk'); back.onclick = () => this.setView('conversation'); header.append(back); }
-      const menu = element('button', 'Menu', this.view === 'menu' ? 'current' : ''); menu.onclick = () => this.setView('menu'); header.append(menu);
+      const menu = element('button', 'Menu', 'menu' + (this.view === 'menu' ? ' current' : '')); menu.onclick = () => this.setView('menu'); header.append(menu);
+      if (this.population.dialogueOpen) { const back = element('button', 'Back to talk', 'back'); back.onclick = () => this.setView('conversation'); header.append(back); }
     }
-    const close = element('button', talk ? 'Leave · Esc' : 'Close · Esc'); close.onclick = () => this.close(); header.append(close);
+    const close = element('button', talk ? 'Leave · Esc' : 'Close · Esc', 'close'); close.onclick = () => this.close(); header.append(close);
     const content = element('div', '', 'content' + (this.renderedView !== this.view ? ' turn' : ''));
     const loose = screen.buttons.filter(action => !action.inline);
     const fieldInput = field => {
@@ -1075,6 +1027,8 @@ export class CourierUI {
     };
     const blocks = screen.blocks.length ? screen.blocks : screen.paragraphs.map(text => String(text).startsWith('## ')
       ? { type: 'h', text: String(text).slice(3) } : { type: 'p', text });
+    const desk = !talk && this.view === 'map' && blocks.some(block => block.type === 'map') ? this.mapDesk(blocks, make, row, fieldInput) : null;
+    if (desk) { content.append(desk.element); blocks.length = 0; }
     for (const block of blocks) {
       if (block.type === 'p') content.append(element('p', block.text, block.className || ''));
       else if (block.type === 'h') content.append(element('h3', block.text));
@@ -1084,7 +1038,7 @@ export class CourierUI {
       } else if (block.type === 'card') {
         const el = element('div', '', 'card ' + (block.tone || '')), main = element('div', '', 'main'), head = element('div', block.title, 'title');
         if (block.badge) head.append(element('span', block.badge, 'badge'));
-        main.append(head); for (const text of block.lines.filter(Boolean)) main.append(element('div', text, 'line'));
+        main.append(head); for (const text of block.lines.filter(Boolean)) main.append(element('div', text, ('line ' + lineKind(text)).trim()));
         if (block.icon) el.append(element('div', block.icon, 'icon'));
         el.append(main); if (block.actions.length) el.append(row(block.actions, 'side')); content.append(el);
       } else if (block.type === 'thread') {
@@ -1150,21 +1104,141 @@ export class CourierUI {
       canvas.onpointermove = event => { if (!this.stroke) return; this.moveStroke(...point(event)); paintNotebookDrawing(ctx, screen.drawing, 800, 480); };
       canvas.onpointerup = () => this.endStroke(); canvas.onpointercancel = () => this.endStroke(); content.append(canvas);
     }
-    if (!talk && loose.length) content.append(row(loose));
+    if (!talk && loose.length) {
+      // The notebook's links come in kinds (page tabs, pen tools, file links): one row each,
+      // so the printed page can set them around the drawing.
+      if (this.view === 'notes' && loose.some(action => action.group)) {
+        for (const kind of ['pages', 'pen', 'file']) {
+          const part = loose.filter(action => (action.group || 'file') === kind)
+            .sort((a, b) => (a.label === 'New page' ? 1 : 0) - (b.label === 'New page' ? 1 : 0));
+          if (part.length) { const r = row(part); r.dataset.row = kind; content.append(r); }
+        }
+      } else content.append(row(loose));
+    }
     this.footer = element('footer');
     if (talk) this.panel.append(header, content, ...(sayRow ? [sayRow] : []));
     else {
       const body = element('div', '', 'body'), nav = element('nav');
       COURIER_TABS.forEach(([id, label], i) => {
-        const b = element('button', '', id === this.view ? 'current' : ''); b.append(element('kbd', String(i + 1)), label);
+        const b = element('button', '', id === this.view ? 'current' : ''); b.append(element('kbd', String(i + 1)), element('span', label));
         b.onclick = () => this.setView(id); nav.append(b);
       });
+      nav.setAttribute('aria-label', 'Pages of the book');
+      const margin = this.marginNote(desk); if (margin) nav.append(margin);
       body.append(nav, content); this.panel.append(header, body, this.footer);
     }
     this.renderedView = this.view; content.scrollTop = scroll;
+    // A catchword under the page says when the chapter carries on below the fold.
+    const more = () => this.panel.toggleAttribute('data-more', content.scrollHeight - content.clientHeight - content.scrollTop > 8);
+    content.addEventListener('scroll', more, { passive: true }); requestAnimationFrame(more);
     this.renderFooter(); this.renderReminder();
     const target = focus ? this.panel.querySelector('[data-field="' + focus + '"]') : talk ? this.panel.querySelector('[data-field="chat"]') : null;
     if (target) { target.focus({ preventScroll: true }); if (focus && selection != null) target.setSelectionRange?.(selection, selection); }
+  }
+  /**
+   * The map page in the desktop book: the map fills the page and the stamps, the road
+   * actions and the directions you were given stand beside it. The explanation shows on a
+   * first visit and afterwards behind the small "i" on the map. Built from the same blocks
+   * the VR panel reads, so screen() is unchanged.
+   */
+  mapDesk(blocks, make, row, fieldInput) {
+    const mapAt = blocks.findIndex(block => block.type === 'map'), map = blocks[mapAt];
+    const tools = blocks.filter(block => block.type === 'tools'), [stampBlock, actBlock] = tools;
+    const headAt = blocks.findIndex(block => block.type === 'h');
+    const intro = blocks.slice(0, mapAt).filter(block => block.type === 'p').map(block => block.text).join('\n\n');
+    const caption = blocks.slice(mapAt + 1, headAt < 0 ? undefined : headAt).filter(block => block.type === 'p')
+      .map(block => block.text.replace(/\.$/, '')).reverse().join(' · ');
+    const routes = headAt < 0 ? [] : blocks.slice(headAt + 1);
+    const showIntro = !!intro && (this.mapIntroOpen ?? !storedFlag(MAP_INTRO_KEY));
+    const closeIntro = () => { storeFlag(MAP_INTRO_KEY); this.mapIntroOpen = false; this.render(); };
+    const desk = element('div', '', 'mapdesk'), sheet = element('div', '', 'mapsheet'), palette = element('div', '', 'palette');
+    palette.setAttribute('aria-label', 'Stamps and map actions');
+    if (stampBlock) {
+      const stamps = row(stampBlock.actions.filter(action => action.stamp), 'stamps');
+      stamps.setAttribute('role', 'group'); stamps.setAttribute('aria-label', 'Choose a stamp');
+      palette.append(element('h4', 'Stamps'), stamps);
+      if (stampBlock.field) palette.append(fieldInput(stampBlock.field));
+      const rub = stampBlock.actions.filter(action => !action.stamp);
+      if (rub.length) palette.append(row(rub, 'erase'));
+    }
+    if (actBlock) palette.append(element('h4', 'On the road'), row([...actBlock.actions].sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0)), 'mapacts'));
+    if (routes.length) {
+      const list = element('div', '', 'maplinks');
+      for (const block of routes) {
+        if (block.type === 'card') {
+          const link = make({ label: block.title, run: () => { this.document = { title: block.title, text: block.lines.filter(Boolean).join('\n\n') }; this.setView('document'); } });
+          if (block.badge) link.append(element('small', block.badge));
+          list.append(link);
+        } else if (block.type === 'p') list.append(element('p', block.text, 'note'));
+      }
+      palette.append(element('h4', 'Directions given'), list);
+    }
+    const canvas = element('canvas', '', 'map'); canvas.setAttribute('aria-label', 'Your map. Click to place the chosen stamp.');
+    const paint = (width, height) => {
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
+      const ctx = canvas.getContext('2d'); ctx.setTransform?.(ratio, 0, 0, ratio, 0, 0); map.paint(ctx, width, height);
+    };
+    canvas.onpointerdown = event => { const r = canvas.getBoundingClientRect(); this.mapClick((event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height); };
+    paint(1000, 600);
+    if (typeof ResizeObserver === 'function') {
+      let last = '';
+      this.mapObserver = new ResizeObserver(() => {
+        const width = Math.max(160, Math.floor(canvas.clientWidth)), height = Math.max(140, Math.floor(canvas.clientHeight));
+        if (width + 'x' + height !== last) { last = width + 'x' + height; paint(width, height); }
+      });
+      this.mapObserver.observe(canvas);
+    }
+    const info = make({ label: 'i', current: showIntro, run: () => { if (showIntro) closeIntro(); else { this.mapIntroOpen = true; this.render(); } } });
+    info.classList.add('info'); info.setAttribute('aria-label', 'About this map'); info.setAttribute('aria-expanded', String(showIntro));
+    sheet.append(canvas);
+    if (intro) sheet.append(info);
+    sheet.append(element('p', caption, 'caption'));
+    if (showIntro) {
+      const slip = element('div', '', 'intro'); slip.setAttribute('role', 'note');
+      slip.append(element('p', intro), make({ label: 'Got it', run: closeIntro })); sheet.append(slip);
+    }
+    desk.append(sheet, palette);
+    return { element: desk, intro: showIntro ? intro : '', caption, closeIntro };
+  }
+  // The left page's margin note: a few quiet lines about the open chapter, as a printed
+  // guide carries beneath its contents. On the map page it holds the first-visit explanation.
+  marginNote(desk) {
+    const c = this.controller, lines = [];
+    let head = '';
+    if (this.view === 'map' && desk?.intro) {
+      const box = element('div', '', 'margin'), note = element('div', '', 'margin-intro'), ok = element('button', 'Got it');
+      note.setAttribute('role', 'note'); ok.onclick = desk.closeIntro;
+      note.append(element('h4', 'About this map'), element('p', desk.intro), ok); box.append(note);
+      return box;
+    }
+    try {
+      if (this.view === 'round') {
+        const standing = c.standing?.(), active = c.jobs().filter(def => c.story.jobs[def.id]?.state === 'active');
+        head = 'This round';
+        if (standing) lines.push(standing.delivered + ' of ' + standing.total + ' delivered');
+        lines.push('In your satchel: ' + active.reduce((sum, def) => sum + slotsOf(def), 0) + ' of 3');
+        const next = active[0] && c.npc(active[0].recipient);
+        if (next?.name) lines.push('Next: ' + next.name + (c.placeName(c.placeOf(active[0].recipient)) ? ', ' + c.placeName(c.placeOf(active[0].recipient)) : ''));
+      } else if (this.view === 'map' && desk) {
+        head = 'On this map'; lines.push(...desk.caption.split(' · ').filter(Boolean));
+      } else if (this.view === 'people') {
+        head = 'Index of names';
+        for (const who of this.knownRoles().slice(0, 8)) {
+          const name = c.npc(who)?.name, place = c.placeName(c.placeOf(who));
+          if (name) lines.push(name + (place ? ' · ' + place : ''));
+        }
+      } else if (this.view === 'notes') {
+        head = 'Pages written';
+        for (const page of this.notebook.book.pages.slice(0, 8)) lines.push(page.id === this.pageId ? { text: page.title, current: true } : page.title);
+        lines.push(this.notebook.book.collected.length + ' pages collected');
+      }
+    } catch { return null; }
+    if (!lines.length) return null;
+    const box = element('div', '', 'margin'); box.setAttribute('aria-hidden', 'true');
+    box.append(element('h4', head));
+    for (const line of lines) box.append(typeof line === 'string' ? element('p', line) : element('p', line.text, line.current ? 'current' : ''));
+    return box;
   }
   renderFooter() {
     if (this.footer) this.footer.textContent = (this.notebook.lastError ? 'Pages not saved — export a copy. ' : '') + this.message;

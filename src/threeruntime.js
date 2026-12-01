@@ -25,7 +25,7 @@
   // Normalize the lighting release's old and unversioned module URLs to one
   // fresh URL per file, preserving shared NPC classes and night uniforms.
   // Bump this build whenever a mapped module changes in a later release.
-  const appBuild = 'first-voice-line-1';
+  const appBuild = 'field-guide-book-1';
   window.__WANDER_APP_BUILD__ = appBuild;
   const changedModules = {
     'terrain.js': ['brook12', '6'],
@@ -35,6 +35,7 @@
     'courierdialogue.mjs': [],
     'courierruntime.js': [],
     'courierui.js': [],
+    'courierbookstyle.mjs': [],
     'courierxr.js': [],
     'livingworld.mjs': ['speech7', 'speech8'],
     'stationkeeper.js': ['speech16'],
