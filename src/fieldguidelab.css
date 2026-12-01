@@ -615,6 +615,23 @@ body { overflow: hidden; }
 .skin-b nav::after { bottom: 20px; }
 .skin-b header button { padding: 7px 4px; }
 @media (hover: none) and (pointer: coarse) { .skin-b button kbd { display: none; } }
+/* ---- B round 5 ---- */
+/* Map's primary action: the same compact bold button as everywhere else, sized to its words. */
+.skin-b .palette .mapacts button[data-primary] { width: fit-content; max-width: 100%; font: 600 15px/1.25 "EB Garamond", Georgia, serif; padding: 6px 10px; gap: 6px; text-align: left; }
+.skin-b .palette .mapacts button[data-primary] kbd { margin-left: 4px; }
+/* Directions given are links too: underline the name, keep the source as a plain line under it. */
+.skin-b .palette .maplinks button { display: block; text-align: left; }
+.skin-b .palette .maplinks small { display: inline-block; width: 100%; }
+/* Links line up with the button edge; no stray left padding. */
+.skin-b .content button:not([data-primary]):not(.current), .skin-b.talk .actions button:not([data-primary]) { padding-left: 0; padding-right: 0; }
+/* Way-finding lines are what you navigate by: darker and a touch larger. */
+.skin-b .card .line.way { font-size: 15.5px; color: #4a3a2c; }
+/* The drawing's frame sits inside the text column. */
+.skin-b.fg[data-view="notes"] canvas.draw { width: calc(100% - 10px); margin: 0 5px 4px; }
+/* Folios at the outer corners of both pages. */
+.skin-b .deco-folio-l { left: 40px; }
+/* Conversation card no wider than its text wants. */
+.skin-b.talk { width: min(660px, calc(100% - 24px)); }
 @container (max-width: 760px) {
   .skin-b.fg { --lp: 0px; padding: 10px 10px 12px; }
   .skin-b .deco-sheet-l, .skin-b .deco-gutter, .skin-b .deco-folio-l { display: none; }
@@ -668,6 +685,10 @@ body { overflow: hidden; }
   .skin-b.fg[data-more] .body::after { right: 64px; bottom: -48px; }
   .skin-b.talk header, .skin-b.talk .content, .skin-b.talk .say { padding-left: 18px; padding-right: 18px; }
   .skin-b.talk header::after { left: 18px; right: 18px; }
+  /* Phone map: nothing is pinned over the stamps; the action row scrolls with the page. */
+  .skin-b .palette .mapacts { position: static; padding-bottom: 0; }
+  /* Phone page foot: a quiet band with a hairline, the status line, then catchword and folio. */
+  .skin-b footer { border-top: 1px solid #5a3a2833; margin: 0 28px 0 18px; padding: 6px 0 28px; }
 }
 .fg-cover.skin-b { border-radius: 4px 10px 10px 4px; background-color: #4d2b1f;
   background-image: radial-gradient(ellipse at 35% 25%, #ffffff17, transparent 60%), radial-gradient(ellipse at 50% 50%, transparent 55%, #0000007a 100%);
