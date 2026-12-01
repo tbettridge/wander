@@ -142,6 +142,14 @@ function marginNote(screen) {
     const desk = screen.blocks.find(b => b.type === 'mapdesk');
     head = 'On this map';
     if (desk) lines.push(...desk.caption.split(' · '));
+    if (desk?.intro) {
+      // The first-visit explanation sits in the margin beside the map, never over it.
+      const box = el('div', '', 'margin'), note = el('div', '', 'margin-intro'), ok = el('button', 'Got it');
+      note.setAttribute('role', 'note'); ok.onclick = () => { state.mapIntro = false; render(); };
+      box.append(el('h4', head)); for (const line of lines) box.append(el('p', line));
+      note.append(el('h4', 'About this map'), el('p', desk.intro), ok); box.append(note);
+      return box;
+    }
   } else if (v === 'stories') {
     head = 'Accounts';
     lines.push(state.held.length + ' accounts in hand', Object.keys(state.compared).length + ' of 2 sets compared');
@@ -150,13 +158,13 @@ function marginNote(screen) {
     for (const role of ['dispatcher', 'guide', 'gardener', 'potter', 'archivist']) lines.push(nameOf(role) + ' · ' + placeOf(role));
   } else if (v === 'notes') {
     head = 'Pages written';
-    for (const page of state.pages) lines.push((page.id === state.pageId ? '☞ ' : '') + page.title);
+    for (const page of state.pages) lines.push(page.id === state.pageId ? { text: page.title, current: true } : page.title);
     lines.push(state.collected.length + ' pages collected');
   }
   if (!lines.length) return null;
   const box = el('div', '', 'margin'); box.setAttribute('aria-hidden', 'true');
   box.append(el('h4', head));
-  for (const line of lines) box.append(el('p', line));
+  for (const line of lines) box.append(typeof line === 'string' ? el('p', line) : el('p', line.text, line.current ? 'current' : ''));
   return box;
 }
 function startingState() {
@@ -574,7 +582,16 @@ function renderBook(host, skin) {
     canvas.onpointerup = canvas.onpointercancel = () => { if (state.stroke) { state.stroke = null; render(); } };
     content.append(canvas);
   }
-  if (!talk && loose.length) content.append(row(loose));
+  if (!talk && loose.length) {
+    // The notebook's links come in kinds (page tabs, pen tools, file links): one row each,
+    // so a look can place them around the drawing.
+    if (state.view === 'notes' && loose.some(a => a.group)) {
+      for (const kind of ['pages', 'pen', 'file']) {
+        const part = loose.filter(a => (a.group === 'danger' ? 'file' : a.group) === kind);
+        if (part.length) { const r = row(part); r.dataset.row = kind; content.append(r); }
+      }
+    } else content.append(row(loose));
+  }
   const footer = el('footer', state.message);
   if (talk) panel.append(header, content, ...(sayRow ? [sayRow] : []));
   else {

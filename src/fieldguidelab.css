@@ -519,6 +519,57 @@ body { overflow: hidden; }
 .skin-b .chat p.you { text-align: left; padding-left: 1.4em; }
 .skin-b .chat p.you::before { content: '\2014\00a0'; font-variant: normal; font-style: normal; }
 
+
+/* ---- B, round 3 ------------------------------------------------------------------ */
+/* Page foot: the ambient line moves to the left page above its folio; the right page's
+   foot holds only the catchword, so the Enter row never sits in a crowd. */
+.skin-b footer { width: var(--lp); box-sizing: border-box; padding: 0 22px 40px 40px; text-align: center; min-height: 0; line-height: 1.35; }
+.skin-b nav::after { bottom: 104px; }
+.skin-b .body::after { content: ''; }
+.skin-b.fg[data-more] .body::after { content: 'continued below \2193'; position: absolute; right: 40px; bottom: -26px; font: italic 15px "EB Garamond", Georgia, serif; color: var(--red); pointer-events: none; }
+.skin-b.fg[data-more] footer::after { content: none; }
+/* The chapter fades out over its last few lines (a sticky veil, so the Enter row can sit above it). */
+.skin-b .content { -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); scroll-padding-bottom: 48px; }
+.skin-b .content::after { content: ''; display: block; position: sticky; bottom: 0; height: 44px; margin-top: -44px; pointer-events: none; z-index: 2; background: linear-gradient(#f2e9d100, #f2e9d1 85%); }
+.skin-b.fg[data-view="map"] .content::after, .skin-b.talk .content::after { content: none; }
+.skin-b .content .actions:has(> button[data-primary]) { bottom: 0; padding: 30px 0 12px; box-shadow: none; background: linear-gradient(#f2e9d100, #f2e9d1 26px); }
+.skin-b h3 { margin-top: 30px; }
+/* Map: the first-visit note is a margin note on the left page; the map stays clear. */
+.skin-b .mapsheet .intro { display: none; }
+.skin-b nav .margin-intro { margin-top: 16px; padding: 10px 12px 8px; border: 3px double #5a3a28b3; background: #fbf5e3; box-shadow: 0 3px 10px #3a221426; }
+.skin-b nav .margin-intro h4 { color: var(--red); }
+.skin-b nav .margin-intro p { font-style: normal; color: var(--ink); font-size: 15.5px; }
+.skin-b nav .margin-intro button { margin-top: 4px; }
+.skin-b.fg[data-view="map"] nav::after { display: none; }
+.skin-b nav .margin p.current { color: var(--red); }
+/* Stamps: the chosen one wears the contents' "you are here" band, not a link's underline. */
+.skin-b .palette .stamps button { border-bottom: none; border-radius: 2px; padding: 3px 5px; }
+.skin-b .palette .stamps button.current { background: #b8924a40; color: var(--red); font-style: italic; border-bottom: none; }
+.skin-b .palette .stamps button:hover:not(.current) { background: #b8924a20; }
+.skin-b .palette .mapacts { position: sticky; bottom: 0; background: #f2e9d1; box-shadow: 0 -10px 10px -4px #f2e9d1; padding-top: 4px; z-index: 1; }
+/* Secondary lines read: no faint grey under 15px. */
+.skin-b .card .line.way { font-size: 15px; color: #5f4f3c; }
+.skin-b .card .line.addr { font-size: 15.5px; color: #3f3226; }
+/* Item actions sit with their item, under its lines. */
+.skin-b .card { flex-wrap: wrap; }
+.skin-b .card .main { flex: 1 1 calc(100% - 60px); }
+.skin-b .card .side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; margin-left: 52px; }
+/* Notebook: page tabs are bookmarks on the drawing's top edge, pen tools sit under it,
+   the file links come last with Delete set apart. */
+.skin-b.fg[data-view="notes"] .content { display: flex; flex-direction: column; }
+.skin-b.fg[data-view="notes"] .content > * { order: 1; flex: none; }
+.skin-b.fg[data-view="notes"] .content > [data-row="pages"] { order: 2; margin: 16px 0 0; gap: 4px; }
+.skin-b.fg[data-view="notes"] canvas.draw { order: 3; width: min(100%, 64cqh); margin: 0 0 4px; align-self: flex-start; }
+.skin-b.fg[data-view="notes"] .content > [data-row="pen"] { order: 4; margin: 2px 0 0; gap: 16px; }
+.skin-b.fg[data-view="notes"] .content > [data-row="file"] { order: 5; margin: 14px 0 0; gap: 18px; padding-top: 8px; border-top: 1px solid #5a3a2833; }
+.skin-b.fg[data-view="notes"] .content::after { order: 9; }
+.skin-b [data-row="pages"] button { padding: 4px 12px 3px; border: 1px solid #5a3a2866; border-bottom: none; border-radius: 5px 5px 0 0; background: #e9dfc4; color: var(--brown); }
+.skin-b [data-row="pages"] button.current { background: #fbf8ee; color: var(--red); font-style: italic; position: relative; top: 1px; z-index: 1; }
+.skin-b [data-row="file"] button { font-size: 15px; }
+/* Conversation: one frame, replies as a printed list of choices. */
+.skin-b.talk { box-shadow: 0 12px 40px #000b, inset 0 0 0 1px #5a3a2850; }
+.skin-b.talk .actions { flex-direction: column; align-items: flex-start; gap: 5px; }
+
 @container (max-width: 760px) {
   .skin-b.fg { --lp: 0px; padding: 10px 10px 12px; }
   .skin-b .deco-sheet-l, .skin-b .deco-gutter, .skin-b .deco-folio-l { display: none; }
@@ -540,9 +591,14 @@ body { overflow: hidden; }
   .skin-b footer { padding: 2px 50px 10px 18px; }
   .skin-b nav .margin { display: none; }
   .skin-b .mapsheet .caption { display: block; font-size: 14px; }
-  .skin-b .palette .stamps { display: flex; overflow-x: auto; scrollbar-width: none; gap: 2px 14px; padding-bottom: 2px; }
-  .skin-b .palette .stamps button { flex: none; width: auto; }
-  .skin-b.fg[data-more] footer::after { right: 50px; bottom: 10px; }
+  .skin-b .palette .stamps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; }
+  .skin-b footer { width: auto; padding: 2px 50px 10px 18px; text-align: left; }
+  .skin-b.fg[data-more] .body::after { right: 50px; bottom: -22px; }
+  .skin-b .mapsheet .intro { display: block; position: static; margin: 8px 0 0; max-width: none; box-shadow: none; font-size: 15px; }
+  .skin-b.fg[data-view="map"] .mapdesk { grid-template-rows: min(40cqh, 320px) minmax(0, 1fr); }
+  .skin-b.fg[data-view="map"] .mapsheet:has(.intro) { grid-row: span 1; }
+  .skin-b .palette { max-height: none; }
+  .skin-b .pips span { display: inline; }
   .skin-b.talk header, .skin-b.talk .content, .skin-b.talk .say { padding-left: 34px; }
   .skin-b.talk::after { left: 24px; }
   .skin-b.talk header::after { left: 34px; }
