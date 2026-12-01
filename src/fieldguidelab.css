@@ -580,7 +580,7 @@ body { overflow: hidden; }
 
 /* ---- B round 4 ---- */
 /* The ribbon is a silk marker lying across the right page's inner margin, with a cut tail below the book. */
-.skin-b .deco-ribbon { top: -6px; bottom: -24px; left: calc(var(--lp) + 58px); width: 8px; transform: rotate(1.1deg); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%); }
+.skin-b .deco-ribbon { top: 0; bottom: 18px; left: calc(var(--lp) + 80px); width: 9px; transform: rotate(1.4deg); transform-origin: top center; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 10px), 0 100%); box-shadow: none; filter: drop-shadow(1px 1px 1px #0005); }
 /* Red means the ribbon; the Contents marker is a quiet tan tab. */
 .skin-b nav button.current::before { left: -30px; top: 9px; width: 18px; height: 16px; background: linear-gradient(#d2b98d, #b8924a); box-shadow: none; }
 /* Secondary actions: a printed underline at text width, not a border under a box. */
@@ -592,7 +592,7 @@ body { overflow: hidden; }
 /* The sticky action gets its own strip with a rule, and the page fade is a mask that ends above it. */
 .skin-b .content::after { content: none; }
 .skin-b.fg[data-more]:not([data-view="map"]) .content { -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 36px), transparent); }
-.skin-b .content .actions:has(> button[data-primary]) { background: #f2e9d1; border-top: 1px solid #5a3a2833; padding: 10px 0 40px; margin-top: 16px; }
+.skin-b .content .actions:has(> button[data-primary]) { background: #f2e9d1; border-top: 1px solid #5a3a2833; padding: 10px 0 36px; margin-top: 16px; }
 .skin-b .content .guide .actions:has(> button[data-primary]), .skin-b.talk .content .actions:has(> button[data-primary]) { border-top: none; background: none; margin-top: 10px; padding: 0; }
 /* Story cards: Read it sits on the card's foot, level across a pair. */
 .skin-b .account { display: flex; flex-direction: column; padding-bottom: 14px; }
