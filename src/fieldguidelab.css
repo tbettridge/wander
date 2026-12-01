@@ -479,7 +479,9 @@ body { overflow: hidden; }
 .skin-b .card .title { font: 600 19px "EB Garamond", Georgia, serif; font-variant: normal; letter-spacing: 0; }
 .skin-b .card .line.way { color: #66574a; font-style: italic; }
 /* The one action Enter runs stays in view while its chapter is on the page. */
-.skin-b .content .actions:has(> button[data-primary]) { position: sticky; bottom: 20px; z-index: 3; padding-top: 12px; margin-top: 0; background: linear-gradient(#f2e9d100, #f2e9d1 12px); }
+/* When it would scroll out of view, that row rests on the page foot above a hairline. */
+.skin-b .content .actions:has(> button[data-primary]) { position: sticky; bottom: -30px; z-index: 3; margin: 12px 0 0; padding: 10px 0 40px; background: #f2e9d1; box-shadow: 0 -14px 14px -6px #f2e9d1; }
+.skin-b .content { -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
 .skin-b .guide .actions:has(> button[data-primary]) { position: static; padding-top: 0; background: none; margin-top: 10px; }
 /* No scrollbar on a printed page: a catchword under the text says it carries on. */
 .skin-b .content, .skin-b .palette { scrollbar-width: none; }
