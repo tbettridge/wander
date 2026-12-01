@@ -578,6 +578,43 @@ body { overflow: hidden; }
 .skin-b.talk { box-shadow: 0 12px 40px #000b, inset 0 0 0 1px #5a3a2850; }
 .skin-b.talk .actions { flex-direction: column; align-items: flex-start; gap: 5px; }
 
+/* ---- B round 4 ---- */
+/* The ribbon is a silk marker lying across the right page's inner margin, with a cut tail below the book. */
+.skin-b .deco-ribbon { top: -6px; bottom: -24px; left: calc(var(--lp) + 58px); width: 8px; transform: rotate(1.1deg); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%); }
+/* Red means the ribbon; the Contents marker is a quiet tan tab. */
+.skin-b nav button.current::before { left: -30px; top: 9px; width: 18px; height: 16px; background: linear-gradient(#d2b98d, #b8924a); box-shadow: none; }
+/* Secondary actions: a printed underline at text width, not a border under a box. */
+.skin-b .content button:not([data-primary]):not(.current), .skin-b .palette .mapacts button:not([data-primary]), .skin-b .palette .maplinks button, .skin-b .palette .erase button, .skin-b nav .margin-intro button {
+  border-bottom: none; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: #8c2f1f66; width: fit-content; }
+.skin-b .content button:not([data-primary]):hover:not(:disabled), .skin-b .palette button:not([data-primary]):hover:not(:disabled) { text-decoration-color: var(--red); }
+.skin-b .content [data-row="pages"] button { text-decoration: none; }
+.skin-b .palette .maplinks small { text-decoration: none; display: block; }
+/* The sticky action gets its own strip with a rule, and the page fade is a mask that ends above it. */
+.skin-b .content::after { content: none; }
+.skin-b.fg[data-more]:not([data-view="map"]) .content { -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 36px), transparent); }
+.skin-b .content .actions:has(> button[data-primary]) { background: #f2e9d1; border-top: 1px solid #5a3a2833; padding: 10px 0 40px; margin-top: 16px; }
+.skin-b .content .guide .actions:has(> button[data-primary]), .skin-b.talk .content .actions:has(> button[data-primary]) { border-top: none; background: none; margin-top: 10px; padding: 0; }
+/* Story cards: Read it sits on the card's foot, level across a pair. */
+.skin-b .account { display: flex; flex-direction: column; padding-bottom: 14px; }
+.skin-b .account > button { margin-top: auto; align-self: flex-start; }
+/* Notebook: tabs and drawing first, the drawing as wide as the text, the words after the pen. */
+.skin-b.fg[data-view="notes"] .content > [data-row="pages"] { order: 1; margin: 6px 0 0; }
+.skin-b.fg[data-view="notes"] canvas.draw { order: 2; width: 100%; height: auto; aspect-ratio: 5 / 3; align-self: stretch; }
+.skin-b.fg[data-view="notes"] .content > [data-row="pen"] { order: 3; }
+.skin-b.fg[data-view="notes"] .content > label { order: 4; margin-top: 14px; }
+.skin-b input { border-bottom-color: #5a3a2866; }
+/* Conversation: the book's own plate frame, no notepad perforation or margin line. */
+.skin-b.talk::before, .skin-b.talk::after { content: none; }
+.skin-b.talk { box-shadow: 0 12px 40px #000b, inset 0 0 0 5px var(--paper), inset 0 0 0 6px #5a3a2880, inset 0 0 0 9px var(--paper), inset 0 0 0 10px #5a3a2850; }
+.skin-b.talk header, .skin-b.talk .content, .skin-b.talk .say { padding-left: 26px; padding-right: 26px; }
+.skin-b.talk header::after { left: 26px; right: 26px; }
+.skin-b.talk h2 { font-size: 26px; }
+/* Map: one frame line, a column wide enough for the action, the colophon low on the page. */
+.skin-b .mapsheet canvas.map { outline: none; }
+.skin-b .mapdesk { grid-template-columns: minmax(0, 1fr) clamp(214px, 35%, 264px); }
+.skin-b nav::after { bottom: 20px; }
+.skin-b header button { padding: 7px 4px; }
+@media (hover: none) and (pointer: coarse) { .skin-b button kbd { display: none; } }
 @container (max-width: 760px) {
   .skin-b.fg { --lp: 0px; padding: 10px 10px 12px; }
   .skin-b .deco-sheet-l, .skin-b .deco-gutter, .skin-b .deco-folio-l { display: none; }
@@ -615,6 +652,21 @@ body { overflow: hidden; }
   .skin-b.talk header, .skin-b.talk .content, .skin-b.talk .say { padding-left: 34px; }
   .skin-b.talk::after { left: 24px; }
   .skin-b.talk header::after { left: 34px; }
+  /* Phone map: the page scrolls as one, map first, then its caption with the info button, the tools, the note last. */
+  .skin-b.fg[data-view="map"] .content { overflow: auto; display: block; }
+  .skin-b.fg[data-view="map"] .mapdesk { display: flex; flex-direction: column; gap: 10px; position: relative; flex: none; }
+  .skin-b .mapsheet { display: contents; }
+  .skin-b .mapsheet canvas.map { order: 1; }
+  .skin-b .mapsheet .caption { order: 2; margin: 0; min-height: 30px; padding-right: 40px; }
+  .skin-b .mapsheet .info { top: calc(min(38cqh, 320px) + 4px); right: 0; }
+  .skin-b .palette { order: 3; overflow: visible; }
+  .skin-b .mapsheet .intro { order: 4; margin: 0; }
+  .skin-b .mapdesk { grid-template-columns: 1fr; }
+  /* Phone page foot: the status line, then the catchword and folio on their own row. */
+  .skin-b footer { padding: 2px 28px 28px 18px; }
+  .skin-b.fg[data-more] .body::after { right: 64px; bottom: -48px; }
+  .skin-b.talk header, .skin-b.talk .content, .skin-b.talk .say { padding-left: 18px; padding-right: 18px; }
+  .skin-b.talk header::after { left: 18px; right: 18px; }
 }
 .fg-cover.skin-b { border-radius: 4px 10px 10px 4px; background-color: #4d2b1f;
   background-image: radial-gradient(ellipse at 35% 25%, #ffffff17, transparent 60%), radial-gradient(ellipse at 50% 50%, transparent 55%, #0000007a 100%);
