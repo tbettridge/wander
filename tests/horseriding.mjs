@@ -7,14 +7,14 @@
 import assert from 'node:assert/strict';
 import {
   EYE_ABOVE_SEAT, HorseRiding, JOSTLE_GALLOP, JOSTLE_WALK, MOUNT_REACH,
-  nearestMount, riderIntent, saddleJostle, seatPose,
+  mountPrompt, nearestMount, riderIntent, saddleJostle, seatPose,
 } from '../src/horseriding.mjs';
 import {
   RIDDEN_GALLOP_SPEED, RIDDEN_TROT_SPEED, RIDING_SPEEDUP, SPRINT_SPEED, WALK_SPEED,
 } from '../src/pace.mjs';
 
-const agent = (id, x, z, { tame = true, speed = 0 } = {}) => ({
-  id, recipe: { tame }, speed, heading: 0,
+const agent = (id, x, z, { tame = true, speed = 0, livestock = false, name = 'horse' } = {}) => ({
+  id, recipe: { tame, livestock, name }, speed, heading: 0,
   mesh: { position: { x, y: 0, z }, parent: {} },
   setRider(input) { this.rider = input; },
   setState() {},
@@ -192,3 +192,18 @@ const agent = (id, x, z, { tame = true, speed = 0 } = {}) => ({
 }
 
 console.log('horse riding ok');
+
+// --- livestock and the on-screen prompt ----------------------------------------
+{
+  const here = { x: 0, z: 0 };
+  assert.equal(nearestMount([agent('ewe', 1, 0, { livestock: true, name: 'sheep' })], here), null,
+    'tame livestock is not a mount');
+  assert.equal(mountPrompt({ agents: [agent('h', 1, 0)], position: here }), '<b>R</b> ride the horse',
+    'a calm horse in reach says how to get on');
+  assert.equal(mountPrompt({ agents: [agent('h', MOUNT_REACH + 1, 0)], position: here }), '', 'none out of reach');
+  assert.equal(mountPrompt({ agents: [agent('h', 1, 0, { speed: 3 })], position: here }), '', 'none for a trotting horse');
+  assert.equal(mountPrompt({ agents: [agent('cow', 1, 0, { livestock: true, name: 'cow' })], position: here }), '',
+    'none beside a cow');
+  assert.equal(mountPrompt({ mount: agent('h', 0, 0) }), '<b>R</b> get down', 'a standing mount says how to get off');
+  assert.equal(mountPrompt({ mount: agent('h', 0, 0, { speed: 4 }) }), '', 'nothing in the way mid-ride');
+}

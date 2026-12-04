@@ -29,6 +29,7 @@ import { buildingWorldPoint } from './buildingplan.mjs';
 import { revealCourierMap } from './couriermap.mjs';
 import { caveAnchorsAround } from './cavegen.mjs';
 import { WALK_SPEED } from './pace.mjs';
+import { mountPrompt } from './horseriding.mjs';
 import { BEAM_SIGHT_RANGE, KEEPER_CLIMB_HOUR, KEEPER_DOWN_HOUR, LAMP_HOLD_SECONDS, LAMP_OUT_REACH, LIGHTHOUSE_ROUND_REACH, SPOUSE_HOME_HOUR, addBeamArms, beamDirections, beamVisibleFrom, galleryView, galleryViewText,
   keeperDoorNote, keeperFeverLine, keeperLine, keeperLog, keeperSchedule, lampLit, lampNight, lampOutDoorNote, lampOutDue, lampOutLit, LAMP_OUT_FROM_HOUR, LAMP_UNSEEN_HOUR, lightShortName } from './courierlighthouse.mjs';
 
@@ -106,8 +107,11 @@ export class CourierRuntime {
     if (!story) return [];
     const waiting = Object.values(story.plot?.sites || {}).flatMap(site => site.offers)
       .filter(offer => offer.ch === 'handed' && !story.evidence[offer.a]).map(offer => story.plot.accounts[offer.a]?.by);
+    // People a live commission sends the courier to: its sender and recipient.
+    const commissioned = Object.values(story.plot?.jobs || {}).flatMap(def => [def.sender, def.recipient]);
     // The lighthouse keeper keeps the light: they are not sent off travelling.
-    return [...new Set([...Object.values(story.bindings.cast || {}).map(c => c.id), ...waiting, story.plot?.closer?.id, this.lighthouseKeeper()?.id].filter(Boolean))];
+    return [...new Set([...Object.values(story.bindings.cast || {}).map(c => c.id), ...waiting, ...commissioned,
+      story.plot?.closer?.id, this.lighthouseKeeper()?.id].filter(Boolean))];
   }
   async prepare(plan) {
     if (this.prepared || this.preparing || !plan?.stations?.length) return this.preparing;
@@ -122,7 +126,7 @@ export class CourierRuntime {
       initializeCourier(state, bindings, { storySeed: Number.isFinite(pinned) ? pinned : null });
       // Revalidate persisted bindings against the current generation and plans.
       for (const place of Object.values(this.controller.story.bindings.places)) {
-        if (!bindings.places[place.key] || bindings.places[place.key].id !== place.id) throw new Error('The courier landscape has changed. Restart this proof to bind its new communities.');
+        if (!bindings.places[place.key] || bindings.places[place.key].id !== place.id) throw new Error('The world has changed since this round was saved. Restart First Post from the book’s menu to begin a new round.');
       }
       for (const [role, person] of Object.entries(bindings.cast)) {
         const saved = this.controller.story.bindings.cast[role];
@@ -676,11 +680,13 @@ export class CourierRuntime {
     return Object.keys(tutorial).find(key => tutorial[key].id === best.record.id) || best.record.id;
   }
   /** The adults who live in a settlement, as the director casts them. */
-  adultsOf(key) {
+  adultsOf(key, { atHome = false } = {}) {
     const state = this.population.worldState, place = this.controller.place(key);
     const record = place && this.getSettlementCatalog?.()?.get(place.id);
     if (!record) return [];
     return record.residentIds.map(id => state.entities[id]).filter(entity => entity && !entity.tombstone)
+      // Someone out on a trip has no body in the village until they are back.
+      .filter(entity => !atHome || (!entity.itineraryId && !entity.inTransit))
       .flatMap(entity => {
         try {
           const identity = createSettlementResidentIdentity({ entity, state, worldSeed: this.world.seed });
@@ -729,8 +735,10 @@ export class CourierRuntime {
     if (!story || !place) return;
     if (key === 'A') this.lampOutInTown();
     const nowHour = this.population.worldState.clock?.worldHours || 0;
+    // Whoever is given a paper to hand over, or a parcel to send, is someone at home now.
+    const present = this.adultsOf(key, { atHome: true });
     const plan = planArrival(story, { id: place.id, name: place.name, kind: place.kind || (place.stationId ? 'station-village' : 'hamlet') },
-      this.adultsOf(key), { nowHour, channels: this.storyChannels || ['stand', 'handed'], keeper: this.keeperWithinWord(place) });
+      present, { nowHour, channels: this.storyChannels || ['stand', 'handed'], keeper: this.keeperWithinWord(place) });
     if (!this.noticeBoards.has(key) && (plan?.offer || plan?.closer?.lamp || story.plot.sites[place.id] || this.boardWanted(key))) this.ensureBoard(key);
     if (plan) {
       applyArrival(story, plan);
@@ -738,7 +746,7 @@ export class CourierRuntime {
     }
     // A place the courier has come to may have post of its own, for somewhere they have been.
     const clock = this.postClock(false);
-    let commission = this.controller.offerCommission(key, this.adultsOf(key), this.visitedPlaces(key), clock);
+    let commission = this.controller.offerCommission(key, present, this.visitedPlaces(key), clock);
     // The post town keeps the lighthouse supplied: its standing order goes up on the board here.
     const keeper = key === 'A' && this.lighthouseKeeper();
     const order = keeper && this.controller.offerLighthouseOrder(key, this.adultsOf(key),
@@ -1843,7 +1851,17 @@ export class CourierRuntime {
     if (wayside) return '<b>E</b> read the ' + wayside.kind;
     const post = this.nearbyFingerpost();
     if (post) return '<b>E</b> read the road post';
+    // Riding is otherwise only explained in the book's guide, so a calm horse
+    // within reach says how to get on, and a standing mount how to get off.
+    const ride = this.horsePrompt();
+    if (ride) return ride;
     return shown(this.rail.promptEl);
+  }
+  horsePrompt() {
+    try {
+      return mountPrompt({ mount: this.horseRiding?.mount || null,
+        agents: this.horseRiding?.riding ? [] : this.animals?.liveAgents?.() || [], position: this.controls.rig.position });
+    } catch { return ''; }
   }
   updatePrompt(playable) {
     if (!this.promptEl) return;
