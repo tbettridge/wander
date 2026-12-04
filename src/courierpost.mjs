@@ -56,6 +56,79 @@ export const PARCEL_TOPICS = Object.freeze([
   { id: 'tools', gist: 'Something heavy and narrow, wrapped in sacking.', reaction: '{to} unwraps a sharpened sickle. “{from} has put an edge on it you could shave with.”' },
   { id: 'gift', gist: 'A gift, tied with a bit of red wool.', reaction: '{to} turns it over twice before opening it. “From {from}? It is not even my birthday.”' },
 ]);
+/**
+ * Correspondences: a few letters that go back and forth between the same two
+ * people, so a small story of theirs plays out through the courier's hands.
+ * The first is posted like any letter; each one delivered is answered on the
+ * spot with the next, always, until the last. In every `reaction`, `{to}` is
+ * the one opening it and `{from}` the one who wrote it, so the two writers
+ * swap places from one letter to the next.
+ */
+export const LETTER_CHAINS = Object.freeze([
+  { id: 'boundary-stone', letters: [
+    { gist: 'A letter with a little map drawn on the back of it.',
+      reaction: '{to} turns the map round twice. “{from} says the boundary stone between our families’ fields has walked a yard onto their side. Stones do not walk.” They are already reaching for a pen.' },
+    { gist: 'A short answer, pressed hard enough to dent the paper.',
+      reaction: '{to} reads it and goes pink. “{from} says that stone has stood there since their grandmother’s day, and I should count my own furrows.”' },
+    { gist: 'A thicker letter. Something stiff is folded inside: an old deed, by the feel of it.',
+      reaction: '{to} unfolds an old deed and goes quiet. “It is in my father’s hand. He moved the stone, the winter he was ill, and never said.” They sit down on the step.' },
+    { gist: 'A folded note, the corner turned down the friendly way.',
+      reaction: '{to} laughs, surprised at themselves. “{from} says the stone can stay where it is, and will I come and help put a gate in the wall instead. A gate. After all that.”' },
+  ] },
+  { id: 'pressed-violet', letters: [
+    { gist: 'A thin envelope with something flat and fragile inside.',
+      reaction: '{to} tips a pressed violet into their palm. There is a line about the feast-day dance, and only “{from}” at the bottom. “I hardly know them,” {to} says, and reads it again.' },
+    { gist: 'An answer, written out at least twice: you can see where the first try was blotted.',
+      reaction: '{to} reads it with the door half shut. “{from} asks if I meant it. If I truly meant it.” A long breath. “I meant it.”' },
+    { gist: 'A letter that smells faintly of lavender.',
+      reaction: '{to} reads it, then reads it aloud to nobody. “Meet by the well on the feast morning. Wear the blue.” They look at you as if you might laugh. You do not.' },
+    { gist: 'Barely a letter: one folded sheet, with very few words on it.',
+      reaction: '{to} opens it and their whole face changes. “{from} says yes. Blue it is.” They press the letter flat in a book, beside a dried violet.' },
+  ] },
+  { id: 'stray-dog', letters: [
+    { gist: 'A worried letter, written in pencil and smudged at the edges.',
+      reaction: '“A brown dog with one white ear,” {to} reads. “{from} lost him on the road a week ago. Well.” They glance toward the back of the house, where something is scratching at the door.' },
+    { gist: 'A cheerful letter with a muddy paw print on the back.',
+      reaction: '{to} sees the paw print before the words and nearly cries. “{from} has had him all week. Feeds him bacon rind. He sleeps on their boots.”' },
+    { gist: 'A letter wrapped round a dog’s collar with a little brass tag.',
+      reaction: '{to} turns the collar over. “{from} says to keep him till the lambing is done, if I will. He was always happier in the fields than in their yard.” The brown dog at their feet thumps its tail.' },
+    { gist: 'A note with a drawing of a dog asleep in the sun.',
+      reaction: '{to} smiles at the drawing. “{from} says he has learned to herd geese, badly. I am to come and see him at harvest.” They pin the sketch above the hearth.' },
+  ] },
+  { id: 'borrowed-book', letters: [
+    { gist: 'A polite letter, very polite. The politeness has an edge to it.',
+      reaction: '{to} winces. “{from} would like their book of hours back. It has been two years. They are right, and I know where the book is, and that is the trouble.”' },
+    { gist: 'A long apology, with a dried water stain across one corner.',
+      reaction: '{to} reads it slowly. “{from} left it on a windowsill in the rain. The pages are swollen and the gilt is gone.” They are quiet a moment. “My mother’s book.”' },
+    { gist: 'A short letter, in a softer hand than the last.',
+      reaction: '“{from} says a book read to pieces is better than one kept clean on a shelf. And then: did I at least like it?” {to} laughs, and reaches for a pen to say how much.' },
+    { gist: 'A heavy letter: a stack of pages, copied out by hand and sewn along one edge.',
+      reaction: '{to} lifts out a book of hours copied out by hand, every page, the capitals inked in red. “{from} copied it. All of it.” They turn the pages without a word.' },
+  ] },
+  { id: 'old-friends', letters: [
+    { gist: 'A letter addressed in a careful hand, as if the writer were nervous of it.',
+      reaction: '{to} looks at the name on the back a long time before opening it. “{from}. We have not spoken since the wedding.” They read it standing very still.' },
+    { gist: 'A brief answer, folded once and not sealed at all.',
+      reaction: '{to} reads it twice. “{from} says it was a long time ago and they have forgotten what we fought about. They have not. Nor have I.” But they are smiling.' },
+    { gist: 'A letter with a sprig of rosemary tucked under the seal.',
+      reaction: '{to} lifts the rosemary and smells it. “From the wedding garden. {from} remembers.” They read on. “They want to walk the old road together, the way we used to, before the frosts.”' },
+    { gist: 'A letter with a day and an hour written large across the top.',
+      reaction: '“Saturday, at the stile, first light.” {to} reads it aloud, and then again. “{from} will be there. They always were early.”' },
+  ] },
+]);
+export function chainById(id) { return LETTER_CHAINS.find(chain => chain.id === id) || null; }
+/** The letter a correspondence has reached, or null when `def` is not part of one. */
+export function chainLetter(def) { return chainById(def?.chain?.id)?.letters[def.chain.step] || null; }
+/** One in three ordinary letters may open a correspondence, when none is already going. */
+export function opensChain(seed, jobId) { return storyHash(seed, 'chain', jobId) % 3 === 0; }
+/** Which correspondence a new one would be: one not yet finished, until every one has been. */
+export function nextChain(seed, jobId, finished = []) {
+  const fresh = LETTER_CHAINS.filter(chain => !finished.includes(chain.id));
+  return storyPick(fresh.length ? fresh : LETTER_CHAINS, seed, 'chain-pick', jobId);
+}
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+export const ordinal = index => ORDINALS[index] || (index + 1) + 'th';
+
 /** The story's own papers, carried as a letter. The seal would not be hard to lift. */
 export const STORY_LETTER = Object.freeze({
   gist: '{from} asked you to carry it carefully. The seal is a plain blob of wax; it would not be hard to lift.',

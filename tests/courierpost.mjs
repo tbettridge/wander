@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LETTER_TOPICS, PARCEL_TOPICS, STORY_LETTER, dailyPostCount, droppedLetterClues, fill, postOpen, sightedFrom, sightedText,
+import { LETTER_CHAINS, LETTER_TOPICS, PARCEL_TOPICS, STORY_LETTER, chainLetter, dailyPostCount, nextChain, opensChain, droppedLetterClues, fill, postOpen, sightedFrom, sightedText,
   waysideFor, whereaboutsLine, wantsReply } from '../src/courierpost.mjs';
 
 async function world() {
@@ -40,6 +40,84 @@ test('every letter has a reason the recipient reacts to, in words that name the 
   assert.ok(answered > 15 && answered < 45, 'about half the answerable letters are answered');
   assert.equal(wantsReply(3, 'post:x:1', 'debt'), false, 'a debt repaid needs no reply');
   for (const stance of ['afraid', 'relieved', 'denying', 'curious']) assert.ok(STORY_LETTER.opened[stance]);
+});
+
+test('each correspondence is four letters, written in turn, that name whoever opens them', () => {
+  assert.ok(LETTER_CHAINS.length >= 4);
+  assert.equal(new Set(LETTER_CHAINS.map(chain => chain.id)).size, LETTER_CHAINS.length);
+  for (const chain of LETTER_CHAINS) {
+    assert.equal(chain.letters.length, 4, chain.id);
+    chain.letters.forEach((letter, step) => {
+      assert.ok(letter.gist.length > 20, chain.id + ' ' + step);
+      const said = fill(letter.reaction, step % 2 ? { from: 'Tom Reed', to: 'Wren Mallory' } : { from: 'Wren Mallory', to: 'Tom Reed' });
+      assert.match(said, step % 2 ? /Wren/ : /Tom/, chain.id + ' ' + step);
+      assert.doesNotMatch(said, /[{}]/, chain.id + ' ' + step);
+    });
+    assert.equal(chainLetter({ chain: { id: chain.id, step: 2 } }), chain.letters[2]);
+  }
+  assert.equal(chainLetter({ topic: 'news' }), null);
+  const opening = Array.from({ length: 90 }, (_, i) => opensChain(4, 'post:x:' + i)).filter(Boolean).length;
+  assert.ok(opening > 15 && opening < 45, 'about one ordinary letter in three opens one');
+  const finished = LETTER_CHAINS.slice(1).map(chain => chain.id);
+  for (let i = 0; i < 20; i++) assert.equal(nextChain(4, 'post:y:' + i, finished).id, LETTER_CHAINS[0].id, 'an unfinished one comes first');
+  assert.ok(nextChain(4, 'post:y:1', LETTER_CHAINS.map(chain => chain.id)), 'and once every one is done, they start again');
+});
+
+test('a correspondence is answered back and forth until its last letter, and only one runs at a time', async () => {
+  const { c, sites, thornby, wickham, player, S } = await world();
+  c.grantEvidence(S(), 'dispatch-now');
+  const to = [{ key: 'settlement:1:1', name: 'Thornby', people: thornby }];
+  let first = null;
+  for (let day = 0; day < 80 && !first; day++) {
+    first = (c.offerCommission('settlement:2:2', wickham, to, { day }) || []).find(def => def.chain);
+  }
+  assert.ok(first, 'some letter opens a correspondence');
+  assert.equal(first.chain.step, 0); assert.equal(first.kind, 'letter'); assert.equal(first.topic, 'chain');
+  const chain = LETTER_CHAINS.find(item => item.id === first.chain.id);
+  assert.ok(first.description.includes(chain.letters[0].gist));
+  // Once it is taken, no other letter opens a second one while it runs.
+  Object.assign(player, sites[first.senderPlace]);
+  assert.equal(c.accept(first.id, first.sender).ok, true);
+  for (let day = 100; day < 130; day++) {
+    for (const def of c.offerCommission('settlement:2:2', wickham, to, { day }) || []) assert.equal(def.chain, undefined, 'one at a time');
+  }
+  const writers = [first.sender, first.recipient];
+  let letter = first;
+  for (let step = 0; step < 4; step++) {
+    Object.assign(player, sites[letter.senderPlace]);
+    if (step) assert.equal(c.accept(letter.id, letter.sender).ok, true, 'letter ' + step + ' taken');
+    Object.assign(player, sites[letter.recipientPlace]);
+    const done = c.handoff(letter.id, letter.recipient);
+    assert.equal(done.ok, true);
+    const words = fill(chain.letters[step].reaction, { from: S().plot.people[letter.sender]?.name || c.npc(letter.sender).name, to: c.npc(letter.recipient).name });
+    assert.ok(done.message.startsWith(words), 'the recipient reads letter ' + step + ' aloud');
+    const answer = Object.values(S().plot.jobs).find(def => def.replyTo === letter.id);
+    if (step === 3) {
+      assert.equal(answer, undefined, 'the last letter is not answered');
+      assert.match(done.message, /last of the letters between them/);
+      break;
+    }
+    assert.ok(answer, 'letter ' + step + ' is always answered');
+    assert.deepEqual([answer.sender, answer.recipient], [letter.recipient, letter.sender], 'the writers swap');
+    assert.deepEqual(answer.chain, { id: chain.id, step: step + 1 });
+    assert.equal(answer.standing, true, 'an answer waits until it is carried');
+    assert.match(answer.description, new RegExp('The ' + ['second', 'third', 'fourth'][step] + ' letter between'));
+    assert.match(done.message, /answer back/); assert.equal(done.nextLead.jobId, answer.id);
+    assert.ok(writers.includes(answer.sender) && writers.includes(answer.recipient));
+    // An answer left untaken is still up the next morning.
+    c.offerCommission(answer.senderPlace, answer.senderPlace === 'settlement:2:2' ? wickham : thornby,
+      [{ key: answer.recipientPlace, name: 'there', people: answer.senderPlace === 'settlement:2:2' ? thornby : wickham }], { day: 200 + step * 5 });
+    assert.ok(S().plot.jobs[answer.id], 'not taken down');
+    letter = answer;
+  }
+  assert.deepEqual(S().plot.chainsDone, [chain.id]);
+  // With it finished, a new one can open, and it is a different correspondence.
+  let second = null;
+  for (let day = 300; day < 400 && !second; day++) {
+    second = (c.offerCommission('settlement:2:2', wickham, to, { day }) || []).find(def => def.chain);
+  }
+  assert.ok(second, 'another correspondence can begin');
+  assert.notEqual(second.chain.id, chain.id);
 });
 
 test('a neighbour says where someone has gone, or a note on the door does', () => {

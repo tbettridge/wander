@@ -1,7 +1,8 @@
 import { applyLivingWorldEventOnce } from './livingworldstate.mjs?v=courier1';
 import { createItem, transferItem } from './npcitems.mjs';
 import { applyRelationshipDelta, rememberSocialMemory } from './npcsocialmemory.mjs';
-import { DROPPED_THANKS, POST_LIVE_CAP, SATCHEL_SLOTS, STORY_LETTER, STORY_MEMORY, droppedLetterClues, dailyPostCount, fill, letterTopic, topicById, wantsReply } from './courierpost.mjs';
+import { DROPPED_THANKS, LETTER_CHAINS, POST_LIVE_CAP, SATCHEL_SLOTS, STORY_LETTER, STORY_MEMORY, chainById, chainLetter, droppedLetterClues, dailyPostCount, fill,
+  letterTopic, nextChain, opensChain, ordinal, topicById, wantsReply } from './courierpost.mjs';
 import { COURIER_VERSION, COURIER_SCENARIO, COURIER_JOBS, COURIER_ROLES,
   COURIER_EVIDENCE, COURIER_THREADS, courierSources, validateCreativeWork,
   fallbackCreativeWork, upgradeCourierOnboarding, COURIER_ENDING, courierRank, courierText } from './couriercontent.mjs';
@@ -480,7 +481,8 @@ export class CourierController {
       const thanks = jobId === 'village-note' ? 'The guide opens your note and sets it beside the trail papers. Your first delivery is complete.'
         : (this.deliveryWords(def, current) || 'Thank you. This will be put to good use.')
           + (current.condition === 'chipped' && !def.lighthouse ? ' “A small chip, but it still holds tea.”' : '')
-          + (named ? ' ' + HORIZON_NAMED : '');
+          + (named ? ' ' + HORIZON_NAMED : '')
+          + (def.chain && !reply && !returning ? ' That is the last of the letters between them.' : '');
       const delivered = Object.values(draft.courier.jobs).filter(j => j.state === 'delivered').length;
       const rank = courierRank(delivered), promoted = !returning && rank !== courierRank(delivered - 1);
       // Delivered after dark where the light can be seen: the way home is given by its flash.
@@ -742,20 +744,28 @@ export class CourierController {
       && !plot.accounts[item.account] && !accountDef(item.account).tutorial);
     const kind = need ? 'letter' : pick(['letter', 'letter', 'parcel'], 'kind', here.id, serial);
     const id = 'post:' + plot.seed.toString(36) + ':' + serial;
-    const topic = need ? null : letterTopic(plot.seed, kind, id);
+    // Now and then an ordinary letter is the first of a correspondence, answered back and forth.
+    const chain = !need && kind === 'letter' ? this.chainToOpen(id) : null;
+    const topic = need || chain ? null : letterTopic(plot.seed, kind, id);
     const names = { from: sender.name, to: recipient.name };
-    const def = { id, dynamic: true, kind, day, topic: topic?.id || 'story', title: (kind === 'letter' ? 'A Letter for ' : 'A Parcel for ') + firstName(recipient.name),
+    const def = { id, dynamic: true, kind, day, topic: chain ? 'chain' : topic?.id || 'story', title: (kind === 'letter' ? 'A Letter for ' : 'A Parcel for ') + firstName(recipient.name),
       sender: sender.id, recipient: recipient.id, senderPlace: here.id, recipientPlace: this.place(thereKey)?.id || thereKey,
       local: !there,
       description: (kind === 'letter' ? 'A sealed letter from ' : 'A small wrapped parcel from ') + sender.name + ' of ' + here.name + ' for ' + recipient.name + ' in ' + thereName + '. '
-        + fill(need ? STORY_LETTER.gist : topic.gist, names),
-      ...(need ? { reveals: need.account, story: true } : {}) };
+        + fill(need ? STORY_LETTER.gist : chain ? chain.letters[0].gist : topic.gist, names),
+      ...(need ? { reveals: need.account, story: true } : {}), ...(chain ? { chain: { id: chain.id, step: 0 } } : {}) };
     plot.commissions = serial;
     plot.people[sender.id] = { id: sender.id, name: sender.name, role: sender.role, place: key, home: sender.home };
     plot.people[recipient.id] = { id: recipient.id, name: recipient.name, role: recipient.role, place: thereKey, home: recipient.home };
     addCommission(story, def);
     if (need) plot.accounts[need.account] = { by: sender.id, name: sender.name, site: here.id, siteName: here.name, stance: stanceOf(story, sender.id) };
     return def;
+  }
+  /** The correspondence a new letter would open, or null: one at a time, and only now and then. */
+  chainToOpen(jobId) {
+    const story = this.story, plot = story.plot;
+    if (Object.values(plot.jobs).some(def => def.chain && story.jobs[def.id]?.state !== 'delivered')) return null;
+    return opensChain(plot.seed, jobId) ? nextChain(plot.seed, jobId, plot.chainsDone || []) : null;
   }
   /**
    * The lighthouse's standing order, pinned up in the post town. One is up at
@@ -1035,6 +1045,7 @@ export class CourierController {
     if (def.lampOut) return def.thanks;
     if (def.horizon) return HORIZON_ARCHIVIST[stanceOf(this.story, this.npc(def.recipient)?.id)] || HORIZON_ARCHIVIST.curious;
     if (def.story) return fill(job.opened ? STORY_LETTER.opened[stanceOf(this.story, this.npc(def.recipient)?.id)] : STORY_LETTER.unopened, names);
+    if (def.chain) return fill(chainLetter(def)?.reaction || def.thanks || '', names);
     if (def.replyTo) return fill(topicById(def.topic)?.reply?.reaction || def.thanks || '', names);
     const topic = topicById(def.topic);
     return topic ? fill(topic.reaction, names) : def.thanks;
@@ -1051,6 +1062,7 @@ export class CourierController {
       addCommission(story, reply);
       return reply;
     }
+    if (def.chain) return this.chainReply(story, def);
     if (!def.dynamic || def.replyTo || def.story || def.dropped || def.lampOut || def.horizon || !wantsReply(story.plot.seed, def.id, def.topic)) return null;
     const plot = story.plot, serial = (plot.commissions || 0) + 1, topic = topicById(def.topic);
     const from = this.npc(def.recipient), to = this.npc(def.sender);
@@ -1060,6 +1072,32 @@ export class CourierController {
       title: 'A Reply for ' + firstName(to.name), sender: from.id, recipient: to.id, senderPlace: def.recipientPlace, recipientPlace: def.senderPlace,
       local: def.local, day: def.day,
       description: 'A reply from ' + from.name + ' for ' + to.name + ' in ' + this.placeName(this.placeOf(to.id)) + '. ' + fill(topic.reply.gist, { from: from.name, to: to.name }) };
+    addCommission(story, reply);
+    return reply;
+  }
+  /**
+   * A correspondence always gets its answer, written on the spot, until its
+   * last letter. The answer stays up on the writer's board until carried, so
+   * a courier who turns it down now can come back for it.
+   */
+  chainReply(story, def) {
+    const plot = story.plot, chain = chainById(def.chain.id), step = def.chain.step + 1;
+    if (!chain) return null;
+    if (step >= chain.letters.length) {
+      const finished = (plot.chainsDone || []).filter(id => id !== chain.id);
+      plot.chainsDone = finished.length + 1 >= LETTER_CHAINS.length ? [chain.id] : [...finished, chain.id];
+      return null;
+    }
+    const from = this.npc(def.recipient), to = this.npc(def.sender);
+    if (!from || !to) return null;
+    const serial = (plot.commissions || 0) + 1;
+    plot.commissions = serial;
+    const names = { from: from.name, to: to.name };
+    const reply = { id: 'post:' + plot.seed.toString(36) + ':' + serial, dynamic: true, kind: 'letter', topic: 'chain', chain: { id: chain.id, step },
+      replyTo: def.id, standing: true, title: 'A Letter for ' + firstName(to.name), sender: from.id, recipient: to.id,
+      senderPlace: def.recipientPlace, recipientPlace: def.senderPlace, local: def.local, day: plot.postDay || def.day || 0,
+      description: 'The ' + ordinal(step) + ' letter between ' + from.name + ' and ' + to.name + ', for ' + to.name + ' in '
+        + this.placeName(this.placeOf(to.id)) + '. ' + fill(chain.letters[step].gist, names) };
     addCommission(story, reply);
     return reply;
   }
