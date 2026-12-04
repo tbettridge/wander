@@ -757,21 +757,26 @@ class Run {
       const lp = await import('/src/lighthouseplan.mjs');
       const t = __wander.courier.lighthouse?.tower;
       if (!t) return null;
-      const at = (x, z, tight = true) => { const p = lp.lighthouseWorldPoint(t, x, 0, z); return { x: p.x, z: p.z, tight }; };
-      const h = t.house, points = [at(t.ramp.x0 - 0.5, 0), at(t.ramp.x1 - 0.4, 0),
+      // Each point keeps the height it stands at, so a climb can start from wherever the courier already is.
+      const at = (x, z, y = t.floorY, tight = true) => { const p = lp.lighthouseWorldPoint(t, x, y, z); return { x: p.x, z: p.z, y: p.y, tight }; };
+      const h = t.house, points = [at(t.ramp.x0 - 0.5, 0, t.ramp.y0), at(t.ramp.x1 - 0.4, 0),
         at(h.x - h.depth / 2 + 0.9, 0), at(h.x, 0), at(h.x + h.depth / 2 - 0.5, 0), at(-t.baseRadius + 0.7, 0)];
       // Up the spiral near its outer wall, where the treads are deep (as tests/lighthouse.mjs climbs it).
       for (let i = 0; i < t.stairs.length; i += 2) {
         const step = t.stairs[i], a = (step.a0 + step.a1) / 2, r = step.outerR - 0.5;
-        points.push(at(Math.cos(a) * r, Math.sin(a) * r));
+        points.push(at(Math.cos(a) * r, Math.sin(a) * r, step.y));
       }
       // Off the top tread onto the gallery, past the end of the stairwell guard, then out towards the rail.
       const last = t.stairs.at(-1), exit = t.stairEndAngle + 0.14, out = t.stairEndAngle + 0.5, rail = t.galleryRadius - 0.7;
-      points.push(at(Math.cos(exit) * (last.outerR - 0.5), Math.sin(exit) * (last.outerR - 0.5)), at(Math.cos(out) * rail, Math.sin(out) * rail, false));
+      points.push(at(Math.cos(exit) * (last.outerR - 0.5), Math.sin(exit) * (last.outerR - 0.5), t.galleryY),
+        at(Math.cos(out) * rail, Math.sin(out) * rail, t.galleryY, false));
       return points;
     });
     if (!route) { await this.finding('lighthouse', 'No lighthouse plan to climb', { light }); return false; }
-    await this.page.evaluate(points => __playbot.go(points, { arrive: 0.5, label: 'the gallery' }), route);
+    // Already partway up the tower (say, after meeting the keeper on the stair): go on from the nearest
+    // tread, not back out to the foot of the ramp through the tower wall.
+    const start = await this.towerRouteIndex(route);
+    await this.page.evaluate(points => __playbot.go(points, { arrive: 0.5, label: 'the gallery' }), route.slice(start));
     const ended = await this.page.waitForFunction(() => __playbot.nav?.state !== 'moving', null, { timeout: 240000, polling: 1000 }).then(() => true, () => false);
     let status = await this.page.evaluate(() => ({ nav: __playbot.status(), y: __wander.controls.rig.position.y, rail: __wander.courier.atGalleryRail() }));
     if (ended && !status.rail && await this.page.evaluate(() => __wander.courier.onGallery())) {
@@ -785,7 +790,14 @@ class Run {
       await this.page.waitForFunction(() => __playbot.nav?.state !== 'moving', null, { timeout: 30000, polling: 500 }).catch(() => {});
       status = await this.page.evaluate(() => ({ nav: __playbot.status(), y: __wander.controls.rig.position.y, rail: __wander.courier.atGalleryRail() }));
     }
-    if (!ended || !status.rail) { await this.page.evaluate(() => __playbot.stop()); await this.finding('lighthouse', 'Could not climb the stair to the gallery of ' + light.name, status); return false; }
+    if (!ended || !status.rail) {
+      await this.page.evaluate(() => __playbot.stop());
+      await this.finding('lighthouse', 'Could not climb the stair to the gallery of ' + light.name, status);
+      // Not left standing on the stair: the next leg plans its way on the ground, from outside the tower.
+      this.galleryRoute = route;
+      await this.leaveTower();
+      return false;
+    }
     this.galleryRoute = route;
     if (!readView) return true;
     await this.page.keyboard.press('e'); await sleep(1500);
@@ -795,6 +807,38 @@ class Run {
     await this.milestone('gallery');
     if (stayUp) return true;
     return this.climbDown();
+  }
+
+  /**
+   * Where along a lighthouse route (points with heights, foot of the ramp first) the courier
+   * already stands: inside the tower's round and above its floor, the nearest point by height
+   * and distance; anywhere else, the start.
+   */
+  async towerRouteIndex(route) {
+    return this.page.evaluate(async points => {
+      const lp = await import('/src/lighthouseplan.mjs'), t = __wander.courier.lighthouse?.tower, p = __wander.controls.rig.position;
+      if (!t) return 0;
+      const local = lp.lighthouseLocalPoint(t, p);
+      if (Math.hypot(local.x, local.z) > t.galleryRadius + 0.3 || local.y < t.floorY + 0.8) return 0;
+      let best = 0, score = Infinity;
+      points.forEach((point, i) => {
+        if (!Number.isFinite(point.y)) return;
+        const s = Math.hypot(point.x - p.x, point.z - p.z) + 3 * Math.abs(point.y - p.y);
+        if (s < score) { score = s; best = i; }
+      });
+      return best;
+    }, route);
+  }
+
+  /** If the courier is up inside the tower, down the stair and out of the keeper's house. */
+  async leaveTower() {
+    const route = this.galleryRoute;
+    if (!route) return false;
+    const at = await this.towerRouteIndex(route);
+    if (at === 0) return true;
+    await this.page.evaluate(points => __playbot.go(points, { arrive: 2, label: 'down and out of the lighthouse' }), route.slice(0, at + 1).reverse());
+    await this.page.waitForFunction(() => __playbot.nav?.state !== 'moving', null, { timeout: 240000, polling: 1000 }).catch(() => {});
+    return true;
   }
 
   /** Back down the way we came. */
@@ -938,6 +982,11 @@ class Run {
       const away = await this.page.evaluate(id => { const a = __wander.livingWorld.actorById(id); return { visible: !!a?.avatar?.root?.visible, appointment: __wander.courier.spouseAway(id)?.activity || null }; }, out.spouse);
       if (away.visible) await this.finding('lighthouse', 'The keeper’s spouse is meant to be away in town on the dark night but is still to be seen at the lighthouse', away);
     }
+    // The bot moved the clock on from the night it watched, so the keeper may still be on their way down
+    // from the gallery. A player waiting for this evening would find them home by now: wait for that,
+    // rather than meet them on the stair and be left halfway up the tower.
+    const down = await this.page.waitForFunction(id => !__wander.courier.keeperUpTower(id), keeper, { timeout: 240000, polling: 1000 }).then(() => true, () => false);
+    if (!down) await this.finding('lighthouse', 'On the dark night the keeper of ' + light.name + ' never came down from the tower to the chair by the stove', { hour: (await this.state()).hour });
     // In through the front, to the keeper in the chair by the stove.
     await this.page.evaluate(points => __playbot.go(points, { arrive: 0.6, label: 'into the keeper’s house' }), foot.slice(1));
     await this.page.waitForFunction(() => __playbot.nav?.state !== 'moving', null, { timeout: 90000, polling: 500 }).catch(() => {});
