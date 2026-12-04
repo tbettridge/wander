@@ -3671,6 +3671,11 @@ function scheduleNpcMobilityTrips() {
     dayIndex,
     cadenceBucket,
     requests: courierMode ? batch.requests.filter(request => !courierRuntime?.isCast(request.actorId)) : batch.requests,
+    // A leisure request names nobody until the scheduler picks someone, so the
+    // filter above never caught it: the people First Post sends you to find
+    // are held at home here, or a writer could leave on a trip with their
+    // paper still waiting for the courier.
+    excludedActorIds: courierMode ? courierRuntime?.castIds?.() || [] : [],
     maxTrips: 2,
   });
   for (const trip of plan.trips) {
@@ -4551,7 +4556,7 @@ if (courierMode) {
   resetProof.addEventListener('click', event => {
     event.stopPropagation();
     if (confirm('Start a new round? This erases your First Post progress, map and notebook pages on this device.')) {
-      courierRuntime.restart().catch(error => { statusEl.textContent = 'The proof could not be reset: ' + error.message; });
+      courierRuntime.restart().catch(error => { statusEl.textContent = 'First Post could not be restarted: ' + error.message; });
     }
   });
   courierEntryButton.after(resetProof);

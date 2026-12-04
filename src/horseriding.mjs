@@ -59,6 +59,8 @@ export function nearestMount(agents, position, reach = MOUNT_REACH) {
   let bestDistance = reach;
   for (const agent of agents) {
     if (!agent?.recipe?.tame) continue;
+    // Sheep and cows are tame too, but nobody saddles a ewe.
+    if (agent.recipe.livestock) continue;
     if (agent.speed > 1.2) continue;
     const distance = Math.hypot(
       agent.mesh.position.x - position.x,
@@ -67,6 +69,20 @@ export function nearestMount(agents, position, reach = MOUNT_REACH) {
     if (distance < bestDistance) { bestDistance = distance; best = agent; }
   }
   return best;
+}
+
+/**
+ * The words for the on-screen prompt, or '' for none.
+ *
+ * Standing beside a calm horse says R gets you on; once you are up, the prompt
+ * only comes back while the horse stands still, so it never sits in the middle
+ * of the view for a whole ride.
+ */
+export function mountPrompt({ mount = null, agents = [], position = null } = {}) {
+  if (mount) return (mount.speed || 0) < 0.4 ? '<b>R</b> get down' : '';
+  if (!position) return '';
+  const horse = nearestMount(agents, position);
+  return horse ? '<b>R</b> ride the ' + (horse.recipe?.name || 'horse') : '';
 }
 
 /**

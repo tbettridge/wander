@@ -27,6 +27,9 @@ export function planResidentTripBatch(state, {
   cadenceBucket = 0,
   requests = [],
   maxTrips = 1,
+  // People the caller needs where they are (a courier's waiting writer, say):
+  // never picked for a trip, whichever request asks.
+  excludedActorIds = [],
 } = {}) {
   const cadence = normalizeCadence(dayIndex, cadenceBucket);
   const budget = boundedBudget(maxTrips);
@@ -44,6 +47,7 @@ export function planResidentTripBatch(state, {
 
   const entities = state.entities || {};
   const committedActors = committedActorIds(state);
+  for (const id of excludedActorIds || []) if (id) committedActors.add(id);
   const scheduledRequests = scheduledRequestIds(state, cadence);
   const remainingBudget = Math.max(0, budget - scheduledRequests.size);
   result.remainingBudget = remainingBudget;

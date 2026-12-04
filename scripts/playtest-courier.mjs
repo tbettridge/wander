@@ -298,7 +298,7 @@ try {
   await page.evaluate(() => localStorage.setItem('wander.normal-save-sentinel', 'preserve'));
   await page.keyboard.press('n'); await panel.waitFor({ state: 'visible' }); await click('Notebook');
   const resetLoaded = page.waitForEvent('load');
-  page.once('dialog', d => d.accept()); await click('Restart First Post'); await resetLoaded; await ready();
+  await click('Restart First Post'); await click('Yes, restart and erase this round'); await resetLoaded; await ready();
   check('restart clears only the proof and is not undone by unload or worker saves', await page.evaluate(() => {
     const c = __wander.courier; return !c.controller.story.hypothesis && !c.controller.story.works.personal
       && Object.values(c.controller.story.jobs).every(j => j.state === 'offered') && !c.notebook.book.pages[0].text

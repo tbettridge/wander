@@ -155,6 +155,20 @@ test('away, committed, and non-canonical people are excluded and shortages stay 
   assert.deepEqual(Object.keys(world.entities), beforeIds, 'the scheduler never invents a filler NPC');
 });
 
+test('a leisure request never picks someone the caller holds back, though it names nobody', () => {
+  // First Post holds its waiting writers at home. A leisure request has no
+  // actorId, so filtering requests by actor could not do it.
+  const free = planned(state(), [request()]);
+  const picked = free.trips[0].actorId;
+  assert.ok(picked, 'someone is picked when nobody is held');
+  const held = planned(state(), [request()], { excludedActorIds: [picked] });
+  assert.equal(held.trips.length, 1);
+  assert.notEqual(held.trips[0].actorId, picked, 'the held resident stays home');
+  const everyone = planned(state(), [request()], { excludedActorIds: ['npc:ada', 'npc:bert', 'npc:cy'] });
+  assert.equal(everyone.trips.length, 0);
+  assert.equal(everyone.rejected[0].reason, 'resident-shortage');
+});
+
 test('selection and itinerary output are independent of request and entity insertion order', () => {
   const first = state({ residents: ['ada', 'bert', 'cy'] });
   const second = state({ residents: ['cy', 'ada', 'bert'] });

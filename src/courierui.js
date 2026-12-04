@@ -149,7 +149,7 @@ export class CourierUI {
     if (view === 'conversation' && !this.population.dialogueOpen && this.population.activeNpc?.distance <= 4.5) {
       this.population.talk(); this.population.setPointerReleased();
     }
-    this.view = view; this.keyboard = false; this.inputTarget = null; this.render();
+    this.view = view; this.keyboard = false; this.inputTarget = null; this.restartConfirm = false; this.render();
     if (view === 'conversation') this.learnConversationLeads();
   }
   open(view = 'round') {
@@ -173,7 +173,7 @@ export class CourierUI {
     if (this.view === 'welcome') this.markWelcomeExplored();
     this.stroke = null; this.flush();
     if (this.population.dialogueOpen) this.population.completeDialogueClose();
-    this.isOpen = false; this.keyboard = false; this.controls.uiInputCaptured = false;
+    this.isOpen = false; this.keyboard = false; this.restartConfirm = false; this.controls.uiInputCaptured = false;
     this.controls.enabled = suspend ? false : this.previousControls?.enabled ?? true;
     this.controls.allowLook = this.previousControls?.allowLook ?? false;
     this.panel.style.display = 'none'; this.dirty = true; this.renderReminder(); if (!suspend) this.onClose?.();
@@ -765,10 +765,12 @@ export class CourierUI {
       });
       act('Show the welcome again', () => this.setView('welcome'));
       act('Return to normal Wander', () => { this.flush().then(() => this.onReturn?.()); });
-      act('Restart First Post', () => {
-        if (this.renderer.xr.isPresenting && !this.restartConfirm) { this.restartConfirm = true; this.notify('Restart erases this proof’s progress, map and notebook. Select Restart First Post again to confirm.'); return this.render(); }
-        if (!this.renderer.xr.isPresenting && !confirm('Restart First Post? This erases only this prototype’s progress, map and notebook pages.')) return;
-        this.onRestart?.().catch(error => this.notify('The proof could not be reset: ' + error.message));
+      // Restarting asks twice inside the book, on desktop as in VR: the first
+      // press says what goes, the second does it.
+      act(this.restartConfirm ? 'Yes, restart and erase this round' : 'Restart First Post', () => {
+        if (!this.restartConfirm) { this.restartConfirm = true; this.notify('Restarting erases your round, your map and your notebook pages. Select Yes, restart to begin again.'); return this.render(); }
+        this.restartConfirm = false;
+        this.onRestart?.().catch(error => this.notify('First Post could not be restarted: ' + error.message));
       });
     } else if (this.view === 'conversation') {
       const name = (npcId && c.state.entities[npcId]?.name) || this.population.activeNpc?.identity?.name || 'Conversation';
