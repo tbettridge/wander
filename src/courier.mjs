@@ -1,5 +1,6 @@
 import { applyLivingWorldEventOnce } from './livingworldstate.mjs?v=courier1';
 import { askAbout } from './courierask.mjs';
+import { OFFICE_AFTER, OFFICE_GIVEN, keepsakeById, officeOf, recordKeepsake, recordOfficeDelivery } from './courieroffice.mjs';
 import { DEAD_SITES, DEAD_LETTERS, DEAD_YEARS, deadLetterById, deadLetterClues } from './courierdead.mjs';
 import { createItem, transferItem } from './npcitems.mjs';
 import { applyRelationshipDelta, rememberSocialMemory } from './npcsocialmemory.mjs';
@@ -363,6 +364,7 @@ export class CourierController {
     if (!this.nearby(speakerId)) return fail('Stand beside ' + closer.name + ' to show them.');
     return this.commit('ending', { speakerId }, (draft, event) => {
       recordEnding(draft.courier); draft.courier.plot.endedAtHour = event.atHour;
+      recordKeepsake(draft.courier, 'ending', event.atHour);
       this.remember(draft, speakerId, event, closer.lamp ? 'I read everything the courier carried, up at the lamp, and gave them the last letter.'
         : 'I read everything the courier carried, and gave them the last letter.', 'observed');
       return { ending: this.endingDoc(draft.courier), message: closer.name + (closer.lamp ? ' reads everything you carry, by the light of the lamp.' : ' reads everything you carry.') };
@@ -488,13 +490,18 @@ export class CourierController {
           + (named ? ' ' + HORIZON_NAMED : '')
           + (def.chain && !reply && !returning ? ' That is the last of the letters between them.' : '');
       const delivered = Object.values(draft.courier.jobs).filter(j => j.state === 'delivered').length;
+      // The post office keeps the road it went along, a receipt in the place's pigeonhole, and anything given for it.
+      const earned = returning ? [] : recordOfficeDelivery(draft.courier, { from: this.place(def.senderPlace || this.placeOf(def.sender))?.id,
+        to: this.place(def.recipientPlace || this.placeOf(def.recipient))?.id, toName: this.placeName(def.recipientPlace || this.placeOf(def.recipient)),
+        delivered: delivered + (draft.courier.plot?.delivered || 0), def, condition: current.condition, atHour: event.atHour });
       const rank = courierRank(delivered), promoted = !returning && rank !== courierRank(delivered - 1);
       // Delivered after dark where the light can be seen: the way home is given by its flash.
       const night = returning ? null : this.nightWords(target);
-      return { jobId, nextLead, revealed: revealed?.id || null, standing: { delivered, total: this.jobs().length, rank }, ...(night ? { nightWords: night } : {}),
+      return { jobId, nextLead, revealed: revealed?.id || null, keepsakes: earned, standing: { delivered, total: this.jobs().length, rank }, ...(night ? { nightWords: night } : {}),
         message: returning ? 'The parcel is safely back with its sender.' : thanks
           + (revealed ? '\nNew in your book: “' + revealed.title + '”.' : '')
           + (night ? ' “' + night + '”' : '')
+          + (earned.length ? '\nSomething to keep for your post office: ' + earned.map(id => keepsakeById(id).name.replace(/^./, c => c.toLowerCase())).join(', ') + '.' : '')
           + '\n' + delivered + ' of ' + this.jobs().length + ' delivered' + (promoted ? ' — you are now “' + rank + '”.' : '.')
           + (reply ? ' ' + firstName(this.state.entities[target].name) + ' wants to send an answer back, if you will carry it: ' + reply.title + '.'
             : next ? ' ' + this.state.entities[target].name + ' has another errand if you want it: ' + next.title + '.' : '') };
@@ -846,6 +853,7 @@ export class CourierController {
     return this.commit('lamp-lit', { lightId: lampOut.light, hour }, draft => {
       const current = draft.courier.plot.lampOut;
       current.litBy = 'courier'; current.litHour = Number(hour) || 0;
+      recordKeepsake(draft.courier, 'lamp', draft.clock?.worldHours || 0);
       return { message: 'The match flares, and you cup it to the wick until the flame stands up on its own. The lens takes the light, and the beam begins to turn across the sea.' };
     }, 'courier:lamp-lit:' + lampOut.night);
   }
@@ -1059,6 +1067,20 @@ export class CourierController {
       return { jobId: def.id, message: 'Lying ' + at + ' is a letter that never arrived. ' + spot.clues.join(' ')
         + '\nIt is in your satchel. Somebody is still waiting for it, if you can work out who.' };
     }, 'courier:found:' + spot.id);
+  }
+  /** Is the courier's own post office theirs yet? */
+  officeGranted() { return !!this.story?.office?.granted; }
+  /**
+   * After enough deliveries, back in the post town, the dispatcher gives the
+   * courier the old sorting room by the board. Once.
+   */
+  grantOffice() {
+    if (!this.story || this.officeGranted() || this.deliveredCount() < OFFICE_AFTER) return null;
+    const ada = this.npc('dispatcher');
+    return this.commit('office', {}, draft => {
+      officeOf(draft.courier).granted = true;
+      return { message: OFFICE_GIVEN.replace('{ada}', firstName(ada?.name || 'The dispatcher')) + '\nIt is beside the Post & Errands board. Walk in and press E at the pigeonholes, the shelf or the map.' };
+    }, 'courier:office');
   }
   /** Take a notice down that nobody accepted, with anything only it remembered. */
   withdrawCommission(id) {

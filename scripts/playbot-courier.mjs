@@ -71,6 +71,7 @@ const options = {
   firthFirst: flag('firth-first'),
   ask: flag('ask'),
   dead: flag('dead'),
+  office: flag('office'),
 };
 // What a courier would say to ask after a paper, by the tell it belongs to.
 const ASK_PHRASE = { post: 'FP-17', 'post-book': 'FP-17', memories: 'the brass button in the willow', lullaby: 'a cradle song', craft: 'the three small stars mark',
@@ -286,6 +287,7 @@ class Run {
         light: c.lighthouse ? { key: c.lighthouse.key, name: c.lighthouse.name, keeper: c.lighthouseKeeper()?.name || null } : null, galleryRead: !!c.galleryRead,
         logRead: !!c.logRead, lamp: c.lighthouse ? c.lampLevel(c.lighthouse.id) : null,
         load: c.controller.satchelLoad(),
+        office: s.office ? { granted: !!s.office.granted, parts: c.officeParts || null, built: !!c.officeRoot } : null,
         deadSpot: s.plot.dead ? { id: s.plot.dead.id, x: s.plot.dead.x, z: s.plot.dead.z, site: s.plot.dead.site } : null,
         lampOut: s.plot.lampOut ? { litBy: s.plot.lampOut.litBy, letters: !!s.plot.lampOut.letters, fetched: s.plot.lampOut.fetched } : null,
         lampOutPages: (c.notebook?.book?.collected || []).filter(page => page.id.startsWith('lamp-out:')).length,
@@ -1207,6 +1209,21 @@ class Run {
       this.note('asked ' + info.name + ' whether the old letter was theirs: ' + answer.slice(0, 200).replace(/\n/g, ' '));
       if (!delivered) { await this.finding('dead', 'Told its owner about the dead letter, but it was not handed over', { ...info, answer }); await this.closePanel(); return false; }
       await this.milestone('dead-delivered'); await sleep(1000); await this.closePanel(); return true;
+    });
+    // Your own post office: once it is given, walk in and look at each part of it.
+    if (options.office && s.office?.granted && s.here === 'A' && !tried('office')) return act('office', 'look round my post office', async () => {
+      await this.milestone('office-given');
+      const parts = s.office.parts || await this.page.evaluate(() => __wander.courier.officeParts || null);
+      if (!parts) { await this.finding('office', 'The post office was given but no room was built by the board', { office: s.office }); return false; }
+      for (const part of ['holes', 'shelf', 'map']) {
+        if (!await this.travelTo(parts[part], { arrive: 0.8, label: 'the ' + part + ' in my post office' })) { await this.finding('office', 'Could not walk to the ' + part + ' in the post office', { at: parts[part] }); continue; }
+        const prompt = await this.page.evaluate(() => document.querySelector('#courier-prompt')?.textContent || '');
+        await this.page.keyboard.press('e'); await sleep(900);
+        const text = await this.page.evaluate(() => __wander.courier.ui.message || '');
+        this.note('post office ' + part + ' (prompt “' + prompt + '”): ' + text.slice(0, 220).replace(/\n/g, ' '));
+        if (!/pigeonhole|keepsake|map/.test(prompt)) await this.finding('office', 'Standing at the ' + part + ' in the post office, the prompt did not offer it', { prompt });
+      }
+      await this.milestone('office-visited'); return true;
     });
     // Post in the satchel.
     const active = s.jobs.filter(j => j.state === 'active' && !j.unaddressed && !tried('deliver:' + j.id));
