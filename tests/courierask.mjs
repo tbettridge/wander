@@ -117,3 +117,16 @@ test('the courier’s words reach the question by voice or typing, and the answe
   assert.match(said.reply.text, /Wren Mallory/);
   assert.equal(handleCourierUtterance(c, 'npc:tom', 'Lovely weather for a walk.'), null, 'ordinary talk is left to the conversation');
 });
+
+test('anything strange? to someone keeping a letter for the courier gets the letter, though it is no tell', async () => {
+  const { c, S, goTo, place } = await world();
+  place('own-letter', 'npc:ida', 'settlement:2:2', 'handed', 'curious');
+  c.grantEvidence(S(), 'dispatch-now');
+  goTo('settlement:2:2');
+  const stance = c.contextForNpc('npc:bram').stance;
+  assert.equal(c.ask('npc:bram', 'Do you know anything about the papers that do not agree?').reply.text, ASK_LINES.nothing[stance], 'not theirs to give');
+  const answer = c.ask('npc:ida', 'Do you know anything about the papers that do not agree?');
+  assert.equal(answer.evidenceId, 'own-letter');
+  assert.ok(S().evidence['own-letter'], 'handed over');
+  assert.match(answer.reply.text, /New in your book/);
+});
