@@ -111,10 +111,12 @@ export function askAbout(controller, speakerId, text) {
   const candidates = askCandidates(controller, tellIds);
   // Their own paper first: waiting to be handed over, or pinned up and told on asking.
   const own = candidates.find(item => item.by === speakerId);
-  const waiting = own?.channel === 'handed' && controller.handedHere(speakerId).find(item => item.accountId === own.accountId);
+  // A general "anything strange?" to someone holding a paper for the courier gets it, even one that is no tell.
+  const waiting = own?.channel === 'handed' ? controller.handedHere(speakerId).find(item => item.accountId === own.accountId)
+    : intent.general && !own ? controller.handedHere(speakerId)[0] : null;
   if (waiting) {
-    const result = controller.receive(own.accountId, speakerId);
-    if (result?.ok) return say(waiting.text + '\n' + result.message, { result, evidenceId: own.accountId });
+    const result = controller.receive(waiting.accountId, speakerId);
+    if (result?.ok) return say(waiting.text + '\n' + result.message, { result, evidenceId: waiting.accountId });
   }
   if (own && own.channel === 'stand') {
     if (knowledge?.hushed) return say(ASK_LINES.hushed);
