@@ -5,7 +5,8 @@ import { courierAnswerOffer, courierDeliver, finishWelcome, handleCourierUtteran
 import { WELCOME_PARTING, welcomeLines } from './courierwelcome.mjs';
 import { NotebookStore, collectNotebookPage } from './notebook.mjs';
 import { CourierUI } from './courierui.js';
-import { paintPostedVillageMap, revealCourierPlace } from './couriermap.mjs';
+import { paintCourierMap, paintPostedVillageMap, revealCourierPlace } from './couriermap.mjs';
+import { OFFICE_SIZE, officeCandidates, officeFootprint, officeHoles, officeKeepsakes, officePoint, officeRoutes, officeText, officeWalls } from './courieroffice.mjs';
 import { CourierXRPanel } from './courierxr.js';
 import { settlementsAround } from './settlementplacement.mjs';
 import { cachedSettlementPlan } from './settlementspatial.mjs';
@@ -35,6 +36,8 @@ import { BEAM_SIGHT_RANGE, KEEPER_CLIMB_HOUR, KEEPER_DOWN_HOUR, LAMP_HOLD_SECOND
   keeperDoorNote, keeperFeverLine, keeperLine, keeperLog, keeperSchedule, lampLit, lampNight, lampOutDoorNote, lampOutDue, lampOutLit, LAMP_OUT_FROM_HOUR, LAMP_UNSEEN_HOUR, lightShortName } from './courierlighthouse.mjs';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const OFFICE_PROMPTS = Object.freeze({ holes: 'look through the pigeonholes', shelf: 'look at the keepsakes', map: 'look at the map of your round' });
+
 export class CourierRuntime {
   constructor(options) {
     Object.assign(this, options); this.prepared = false; this.preparing = null;
@@ -92,6 +95,8 @@ export class CourierRuntime {
         this.ui.notify(result.message || result.reason || 'You leave it where it lies.');
         this.syncDropped(); event.preventDefault(); event.stopImmediatePropagation(); return;
       }
+      const office = this.nearOfficePart();
+      if (office) { this.ui.notify(officeText(this.controller.story, office)); event.preventDefault(); event.stopImmediatePropagation(); return; }
       if (this.nearDead()) {
         const result = this.controller.pickUpDead();
         this.ui.notify(result.message || result.reason || 'You leave it where it lies.');
@@ -1842,6 +1847,9 @@ export class CourierRuntime {
     const shown = el => el && el.style.display !== 'none' && el.innerHTML ? el.innerHTML : '';
     if (this.rail.riding) return shown(this.rail.promptEl);
     const talk = shown(this.population.promptEl);
+    // In your own post office a passer-by must not hide what the wall in front of you is: offer both.
+    const office = this.nearOfficePart();
+    if (office) return '<b>E</b> ' + OFFICE_PROMPTS[office] + (talk ? ' · ' + talk : '');
     if (talk) return talk;
     if (this.canLightLamp()) return this.lampHold ? 'Holding the match to the wick…' : '<b>Hold E</b> to light the lamp';
     const boxed = this.boxableJob();
@@ -2057,6 +2065,8 @@ export class CourierRuntime {
       this.syncWayside(); this.syncDropped(); this.syncDead();
       const key = this.settlementAt(player);
       if (key) { this.visitSettlement(key); this.maybeDropLetter(key); this.maybeDeadLetter(key); }
+      if (key === 'A') this.maybeGrantOffice();
+      this.syncOffice();
     } catch (error) { console.warn('[courier director]', error); }
   }
   /** Shrines, milestones and cairns beside the signed roads: one set for each pair of places, kept while the road is. */
@@ -2222,6 +2232,161 @@ export class CourierRuntime {
     this.notebook?.save?.();
     this.ui?.notify(rumour + '\nThe place is marked on your map.');
     return dead;
+  }
+  /** Back in the post town with enough delivered: the dispatcher gives the courier the old sorting room. */
+  maybeGrantOffice() {
+    const result = this.controller.grantOffice();
+    if (result?.ok && result.message) this.ui?.notify(result.message);
+    return result;
+  }
+  /**
+   * Where the post office stands: on open, level ground in a ring round the
+   * board, clear of buildings and roads, its open front to the board. Found
+   * once and kept for the session.
+   */
+  officeSite() {
+    if (this.officeSpot !== undefined) return this.officeSpot;
+    const desk = this.postDeskPosition;
+    if (!desk) return null;
+    const roads = (this.routePaths || []).flatMap(path => path.points || []);
+    const clear = point => this.safePoint(point) && !roads.some(road => Math.hypot(road.x - point.x, road.z - point.z) < 3.5);
+    this.officeSpot = null;
+    for (const spot of officeCandidates(desk)) {
+      const feet = officeFootprint(spot, spot.yaw);
+      if (!feet.every(clear)) continue;
+      const heights = feet.map(point => this.groundAt(point.x, point.z));
+      if (Math.max(...heights) - Math.min(...heights) > 0.9) continue;
+      this.officeSpot = { ...spot, y: Math.max(...heights.slice(0, 8)) };
+      break;
+    }
+    return this.officeSpot;
+  }
+  /** The room, built once it is the courier's, and its pigeonholes, shelf and map redrawn as the round grows. */
+  syncOffice() {
+    const story = this.controller.story;
+    if (!story?.office?.granted) return;
+    const spot = this.officeSite();
+    if (!spot) { if (!this.officeMissed) { this.officeMissed = true; console.warn('[courier office] no open ground by the board'); } return; }
+    if (!this.officeRoot) this.buildOffice(spot);
+    const signature = JSON.stringify([officeHoles(story), officeKeepsakes(story).map(item => item.id), officeRoutes(story), (this.notebook?.book?.map?.seen || []).length]);
+    if (signature === this.officeSignature) return;
+    this.officeSignature = signature;
+    this.paintOfficeHoles(); this.paintOfficeMap(); this.fillOfficeShelf();
+  }
+  buildOffice(spot) {
+    const { width: W, depth: D, height: H } = OFFICE_SIZE, root = new THREE.Group();
+    root.position.set(spot.x, spot.y, spot.z); root.rotation.y = spot.yaw;
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.9 }), dark = new THREE.MeshStandardMaterial({ color: 0x5b4330, roughness: 0.9 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x6d4a3a, roughness: 0.95 }), floorMat = new THREE.MeshStandardMaterial({ color: 0x7a6650, roughness: 1 });
+    const box = (w, h, d, material, x, y, z) => { const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); mesh.position.set(x, y, z); root.add(mesh); return mesh; };
+    box(W + 0.2, 1.2, D + 0.2, floorMat, 0, -0.45, 0);
+    box(W, H, 0.12, wood, 0, H / 2, -D / 2);
+    box(0.12, H, D, wood, -W / 2, H / 2, 0); box(0.12, H, D, wood, W / 2, H / 2, 0);
+    for (const x of [-W / 2, W / 2]) box(0.18, H + 0.1, 0.18, dark, x, H / 2, D / 2);
+    box(W + 0.2, 0.2, 0.2, dark, 0, H, D / 2);
+    const roof = box(W + 0.6, 0.12, D + 0.9, roofMat, 0, H + 0.28, 0.15); roof.rotation.x = 0.12;
+    // The sign over the open front.
+    const sign = document.createElement('canvas'); sign.width = 512; sign.height = 96;
+    const ctx = sign.getContext('2d');
+    ctx.fillStyle = '#2f4a3a'; ctx.fillRect(0, 0, 512, 96); ctx.strokeStyle = '#d8c48c'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, 500, 84);
+    ctx.fillStyle = '#efe2b8'; ctx.font = 'bold 48px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('POST OFFICE', 256, 50);
+    const signTexture = new THREE.CanvasTexture(sign); signTexture.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.45), new THREE.MeshStandardMaterial({ map: signTexture, roughness: 0.8 }));
+    board.position.set(0, H + 0.02, D / 2 + 0.12); root.add(board);
+    // Pigeonholes across the back wall, a map on the left wall, a shelf on the right.
+    const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return { canvas: c, texture: t }; };
+    this.officeHolesArt = canvas(1024, 640);
+    const holes = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.0), new THREE.MeshStandardMaterial({ map: this.officeHolesArt.texture, roughness: 0.85 }));
+    holes.position.set(0, 1.45, -D / 2 + 0.08); root.add(holes);
+    box(3.35, 0.08, 0.3, dark, 0, 0.42, -D / 2 + 0.2);
+    this.officeMapArt = canvas(1024, 768);
+    const map = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.8), new THREE.MeshStandardMaterial({ map: this.officeMapArt.texture, roughness: 0.9 }));
+    map.position.set(-W / 2 + 0.08, 1.45, -0.1); map.rotation.y = Math.PI / 2; root.add(map);
+    box(0.34, 0.05, 2.6, dark, W / 2 - 0.2, 1.15, -0.1); box(0.34, 0.05, 2.6, dark, W / 2 - 0.2, 1.75, -0.1);
+    this.officeShelf = new THREE.Group(); root.add(this.officeShelf);
+    this.scene.add(root); this.roots.push(root); this.officeRoot = root;
+    // Where each part is read from, standing in front of it.
+    // Close enough to each wall that the three reading spots never overlap, so the prompt names the part you face.
+    this.officeParts = { holes: officePoint(spot, spot.yaw, 0, -D / 2 + 0.7), map: officePoint(spot, spot.yaw, -W / 2 + 0.7, -0.1), shelf: officePoint(spot, spot.yaw, W / 2 - 0.7, -0.1) };
+    try { this.officeCollision = this.structureCollision?.registerFortifiedOutpost({ id: 'courier-office', collisionProxies: officeWalls(spot, spot.yaw, spot.y) }); }
+    catch (error) { console.warn('[courier office] walls', error.message); }
+  }
+  paintOfficeHoles() {
+    const art = this.officeHolesArt, ctx = art?.canvas.getContext('2d');
+    if (!ctx) return;
+    const holes = officeHoles(this.controller.story), cols = 4, rows = 3, cw = 1024 / cols, ch = 640 / rows;
+    ctx.fillStyle = '#4a3424'; ctx.fillRect(0, 0, 1024, 640);
+    for (let i = 0; i < cols * rows; i++) {
+      const x = (i % cols) * cw, y = Math.floor(i / cols) * ch, hole = holes[i];
+      ctx.fillStyle = '#21160e'; ctx.fillRect(x + 10, y + 10, cw - 20, ch - 46);
+      for (let n = 0; n < (hole?.letters || 0); n++) {
+        ctx.fillStyle = n % 2 ? '#e8dcbc' : '#f3ead2'; ctx.save(); ctx.translate(x + cw / 2, y + ch - 50 - n * 14); ctx.rotate((n - 1.5) * 0.06);
+        ctx.fillRect(-cw * 0.32, -40, cw * 0.64, 40); ctx.restore();
+      }
+      ctx.fillStyle = '#d8c48c'; ctx.fillRect(x + 22, y + ch - 34, cw - 44, 26);
+      if (hole) { ctx.fillStyle = '#2b1d12'; ctx.font = 'bold 20px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(hole.name.slice(0, 18), x + cw / 2, y + ch - 21); }
+    }
+    art.texture.needsUpdate = true;
+  }
+  paintOfficeMap() {
+    const art = this.officeMapArt, ctx = art?.canvas.getContext('2d');
+    if (!ctx) return;
+    let data = null;
+    try { data = this.mapData(); } catch { data = null; }
+    const map = this.notebook?.book?.map;
+    const projection = data && map ? paintCourierMap(ctx, data, map, 'all', 1024, 768) : null;
+    if (!projection) { ctx.fillStyle = '#efe6c8'; ctx.fillRect(0, 0, 1024, 768); art.texture.needsUpdate = true; return; }
+    // Every road the post has gone along, inked in red, heavier the more it is used.
+    ctx.strokeStyle = 'rgba(150,40,30,.8)'; ctx.lineCap = 'round';
+    for (const route of officeRoutes(this.controller.story)) {
+      const a = this.controller.place(route.a), b = this.controller.place(route.b);
+      if (!Number.isFinite(a?.x) || !Number.isFinite(b?.x)) continue;
+      const pa = projection.project(a), pb = projection.project(b);
+      ctx.lineWidth = Math.min(10, 2.5 + route.count * 1.2); ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+    }
+    art.texture.needsUpdate = true;
+  }
+  /** The keepsakes, small things on two shelves, in the order they were given. */
+  fillOfficeShelf() {
+    const shelf = this.officeShelf;
+    if (!shelf) return;
+    for (const child of [...shelf.children]) { shelf.remove(child); child.geometry?.dispose?.(); }
+    const kit = this.keepsakeKit ||= {
+      paper: new THREE.MeshStandardMaterial({ color: 0xf0e6cc, roughness: 0.9, side: THREE.DoubleSide }), old: new THREE.MeshStandardMaterial({ color: 0xb5965e, roughness: 0.95, side: THREE.DoubleSide }),
+      red: new THREE.MeshStandardMaterial({ color: 0xa3261c, roughness: 0.7 }), brass: new THREE.MeshStandardMaterial({ color: 0xc09a3e, roughness: 0.4, metalness: 0.7 }),
+      clay: new THREE.MeshStandardMaterial({ color: 0xd9cbb3, roughness: 0.6 }), shell: new THREE.MeshStandardMaterial({ color: 0xe9c9b9, roughness: 0.5 }),
+      wood: new THREE.MeshStandardMaterial({ color: 0xd8b07a, roughness: 0.8 }), string: new THREE.MeshStandardMaterial({ color: 0x8c7a5a, roughness: 0.9 }),
+    };
+    const make = kind => {
+      const g = new THREE.Group(), add = (geometry, material, x = 0, y = 0, z = 0, rx = 0, rz = 0) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); g.add(m); };
+      if (kind === 'receipt') add(new THREE.BoxGeometry(0.12, 0.005, 0.18), kit.paper, 0, 0.004);
+      else if (kind === 'ribbon') add(new THREE.TorusGeometry(0.06, 0.012, 6, 18), kit.red, 0, 0.015, 0, Math.PI / 2);
+      else if (kind === 'bundle') { add(new THREE.BoxGeometry(0.16, 0.08, 0.11), kit.paper, 0, 0.04); add(new THREE.BoxGeometry(0.17, 0.085, 0.012), kit.string, 0, 0.04); }
+      else if (kind === 'note') add(new THREE.BoxGeometry(0.1, 0.02, 0.08), kit.paper, 0, 0.01);
+      else if (kind === 'envelope') add(new THREE.BoxGeometry(0.16, 0.006, 0.11), kit.paper, 0, 0.004, 0, 0, 0.05);
+      else if (kind === 'leaf') { const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 6), kit.old); leaf.scale.set(1, 0.08, 0.55); leaf.position.y = 0.006; g.add(leaf); }
+      else if (kind === 'cup') add(new THREE.CylinderGeometry(0.04, 0.032, 0.07, 14), kit.clay, 0, 0.035);
+      else if (kind === 'shell') { const shell = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), kit.shell); shell.scale.set(1, 0.5, 1.2); shell.position.y = 0.022; g.add(shell); }
+      else if (kind === 'match') { add(new THREE.CylinderGeometry(0.004, 0.004, 0.09, 6), kit.wood, 0, 0.005, 0, 0, Math.PI / 2); add(new THREE.SphereGeometry(0.008, 6, 4), kit.red, 0.045, 0.005); }
+      else if (kind === 'key') { add(new THREE.TorusGeometry(0.02, 0.006, 6, 14), kit.brass, -0.035, 0.006, 0, Math.PI / 2); add(new THREE.CylinderGeometry(0.005, 0.005, 0.07, 6), kit.brass, 0.01, 0.006, 0, 0, Math.PI / 2); }
+      return g;
+    };
+    const { width: W } = OFFICE_SIZE;
+    officeKeepsakes(this.controller.story).forEach((item, index) => {
+      const g = make(item.kind), row = index < 5 ? 0 : 1, slot = index % 5;
+      g.position.set(W / 2 - 0.2, (row ? 1.75 : 1.15) + 0.026, -1.1 + slot * 0.5); g.rotation.y = (index * 1.7) % 1;
+      shelf.add(g);
+    });
+  }
+  /** Which part of the post office the courier is standing at, if any. */
+  nearOfficePart(player = this.controls.rig.position) {
+    if (!this.officeParts || !this.controller.story?.office?.granted) return null;
+    let best = null, reach = 0.8;
+    for (const [part, at] of Object.entries(this.officeParts)) {
+      const d = Math.hypot(player.x - at.x, player.z - at.z);
+      if (d < reach) { reach = d; best = part; }
+    }
+    return best;
   }
   /** The dead letter, at the site where it has lain for years: brown paper on an old satchel, no seal. */
   syncDead() {
