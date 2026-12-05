@@ -223,6 +223,9 @@ function notMineLine(controller, npcId, found) {
   const here = controller.placeForNpc?.(npcId), there = controller.placeOf(found.recipient);
   const initial = String(controller.npc(found.recipient)?.name || '').charAt(0).toUpperCase();
   const samePlace = here && there && (controller.place(here)?.id || here) === (controller.place(there)?.id || there);
+  if (found.dead) return 'They hold it carefully, as if it might fall apart. “Not mine. ' + (samePlace
+    ? 'But a house on that side of the well, and a name that ends like that? Someone here. Keep asking.”'
+    : 'Old, though, isn’t it? Does it say where it was going?”');
   return 'They look it over. “Not mine. ' + (samePlace ? 'But ‘My dear ' + initial + '…’? That sounds like someone here. Keep asking.”'
     : 'And not from round here, I would guess. Does it say where it was going?”');
 }
@@ -382,7 +385,10 @@ export function handleCourierUtterance(controller, npcId, text, options = {}) {
   const delivery = (context.deliveries || [])[0];
   if (delivery && controller.pendingOffers && !isNegativeOrHypothetical(content) && deliverIntent(content, delivery)) return courierDeliver(controller, npcId, delivery.id);
   // The letter with no address, shown to someone it does not belong to.
-  const found = controller.jobs?.().find(job => job.unaddressed && controller.story?.jobs[job.id]?.state === 'active');
+  // With two of them in the satchel, the one meant for this place is the one shown here.
+  const unaddressed = controller.jobs?.().filter(job => job.unaddressed && controller.story?.jobs[job.id]?.state === 'active') || [];
+  const herePlace = controller.place?.(controller.placeForNpc?.(npcId))?.id;
+  const found = unaddressed.find(job => herePlace && (controller.place?.(controller.placeOf(job.recipient))?.id === herePlace)) || unaddressed[0];
   if (found && !delivery?.unaddressed && foundIntent(content)) return { handled: true, reply: { text: notMineLine(controller, npcId, found) } };
   // "Have you any packages?": the real answer, said by the game, not guessed by the model.
   const work = !isNegativeOrHypothetical(content) && askWorkIntent(content) ? courierWorkReply(controller, npcId) : null;

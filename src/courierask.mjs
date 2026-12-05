@@ -55,6 +55,7 @@ export const ASK_LINES = Object.freeze({
   away: 'I have heard talk of something like that over in {place}. Ask there.',
   awayNamed: '{name} in {place} would know. I have heard them speak of it.',
   stand: 'It is kept at the reading stand in {place}. Go and read it.',
+  satchel: 'Only the old post satchel. {rumour}',
   known: 'You know more of that than I do. You carry it in your book already.',
   unknown: {
     curious: 'I know nothing about it, and I wish I did. If you learn more, come back and tell me.',
@@ -104,6 +105,8 @@ export function askAbout(controller, speakerId, text) {
   const here = controller.place(controller.placeForNpc(speakerId))?.id || null;
   const say = (line, extra = {}) => ({ handled: true, reply: { text: line }, asked: true, ...extra });
   if (knowledge?.avoids) return say(ASK_LINES.avoids);
+  // Nothing of the story here: the old satchel someone saw out of here is the strange thing they do know of.
+  const dead = plot.dead, nothingHere = () => dead?.rumour && dead.heardAt === here ? fillAsk(ASK_LINES.satchel, { rumour: dead.rumour }) : ASK_LINES.nothing[stance];
   const tellIds = intent.general ? STORY_TELLS.map(tell => tell.id) : intent.tells;
   const candidates = askCandidates(controller, tellIds);
   // Their own paper first: waiting to be handed over, or pinned up and told on asking.
@@ -132,11 +135,11 @@ export function askAbout(controller, speakerId, text) {
       line = fillAsk(shown ? ASK_LINES.awayNamed : ASK_LINES.away, { name: lead.name, place: lead.siteName });
     }
     // A general "anything strange?" is answered only about this place: anywhere else is news they would not have.
-    if (intent.general && lead.siteId !== here) return say(ASK_LINES.nothing[stance]);
+    if (intent.general && lead.siteId !== here) return say(nothingHere());
     controller.notePointer?.({ tell: lead.tell, accountId: lead.accountId, from: speakerId, line });
     return say(line, { pointed: lead.accountId });
   }
-  if (intent.general) return say(ASK_LINES.nothing[stance]);
+  if (intent.general) return say(nothingHere());
   const held = intent.tells.some(id => STORY_TELLS.find(tell => tell.id === id)?.accounts.some(account => story.evidence[account]));
   return say(held ? ASK_LINES.known : ASK_LINES.unknown[stance]);
 }
