@@ -514,7 +514,16 @@ export class CourierUI {
     for (const [id, record] of Object.entries(this.controller.story.evidence)) {
       const doc = this.controller.accountDoc(id), readAt = this.controller.placeName(String(record.sourceIds?.[0] || '').split(':').slice(1).join(':'));
       if (doc) collectNotebookPage(book, { id: 'evidence:' + id, title: doc.title, text: doc.text,
-        author: doc.author ? doc.author + (doc.place ? ', ' + doc.place : '') : 'Collected at ' + (readAt || doc.place || 'a reading stand') });
+        author: record.heard ? 'Heard from ' + record.heard.name + (doc.place ? ', ' + doc.place : '')
+          : doc.author ? doc.author + (doc.place ? ', ' + doc.place : '') : 'Collected at ' + (readAt || doc.place || 'a reading stand') });
+    }
+    // Who pointed the courier where, asked out loud; a paper since found is marked so.
+    const asked = this.controller.story.asked || [];
+    if (asked.length) {
+      const text = asked.map(item => item.name + (item.place ? ' in ' + item.place : '') + ': “' + item.line + '”'
+        + (this.controller.story.evidence[item.accountId] ? ' (found)' : '')).join('\n\n');
+      // The one collected page that changes: it is rewritten as more people are asked.
+      collectNotebookPage(book, { id: 'asked:around', title: 'Asked around', author: 'Your own notes', text }).text = text;
     }
     // An older save that heard the poet's ending keeps that page.
     if (this.controller.story.concluded) collectNotebookPage(book, { id: 'ending:first-post', author: this.controller.npc('poet').name, ...this.endingDocument() });

@@ -387,6 +387,9 @@ export function handleCourierUtterance(controller, npcId, text, options = {}) {
   // "Have you any packages?": the real answer, said by the game, not guessed by the model.
   const work = !isNegativeOrHypothetical(content) && askWorkIntent(content) ? courierWorkReply(controller, npcId) : null;
   if (work) return work;
+  // A question about something the courier carries: what this person knows, said by the game, never guessed.
+  const asked = typeof controller.ask === 'function' ? controller.ask(npcId, content) : null;
+  if (asked) return asked;
   const offers = localOffers(context);
   const namedOffers = offers.filter(offer => mentionsOffer(content, offer));
   const committed = explicitCommitment(content);

@@ -18,6 +18,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, relative } from 'node:path';
 import { createRequire } from 'node:module';
+import { tellsWith } from '../src/courierstory.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const vendor = join(root, '.playbot', 'node_modules');
@@ -42,6 +43,7 @@ if (flag('help')) {
   --attach http://127.0.0.1:9333   (development) play on in a browser already running with --remote-debugging-port
   --hold 9333          (development) load the game, then keep it open on that debugging port for --attach
   --skip-lighthouse    (development) leave the lighthouse off the round, for shorter runs
+  --ask                ask out loud: put typed questions to writers and neighbours instead of only taking and reading papers
   --firth-first        go to Firth Lighthouse at lamp-time and read the keeper's log as soon as the dispatch sheet and a delivery are in hand
   --probe-lamp         (development) instead of playing, wait by Firth Lighthouse at lamp-time and trace the keeper's climb
   --probe-talk B,H     (development) instead of playing, hop to each place and try to talk to everyone near its middle`);
@@ -67,7 +69,12 @@ const options = {
   probeLamp: flag('probe-lamp'),
   skipLighthouse: flag('skip-lighthouse'),
   firthFirst: flag('firth-first'),
+  ask: flag('ask'),
 };
+// What a courier would say to ask after a paper, by the tell it belongs to.
+const ASK_PHRASE = { post: 'FP-17', 'post-book': 'FP-17', memories: 'the brass button in the willow', lullaby: 'a cradle song', craft: 'the three small stars mark',
+  tool: 'a hay knife with a notch in the handle', tally: 'a tally of cradles and graves', rope: 'the well rope', 'two-hands': 'the second entry in the log', 'keeper-log': 'the ships in the log' };
+const askQuestion = account => 'Do you know anything about ' + (ASK_PHRASE[tellsWith(account)[0]?.id] || 'the papers that do not agree') + '?';
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const outDir = value('out', join(root, 'playbot-reports', stamp));
 
@@ -127,6 +134,7 @@ class Run {
     this.findings = []; this.log = []; this.milestones = []; this.errors = [];
     this.travel = { walked: 0, rode: 0, hopped: 0, train: 0, legs: [] };
     this.shots = 0; this.started = Date.now(); this.deadline = this.started + options.minutes * 60e3;
+    this.asked = new Set(); this.askedAround = new Set();
     this.failedTargets = new Map(); // what kept failing, so the bot moves on instead of looping
     this.lighthouseGivenUp = options.skipLighthouse;
   }
@@ -1131,6 +1139,14 @@ class Run {
       const offer = handed.find(o => o.site === s.places?.[s.here]?.id || o.site === s.here) || handed[0];
       return act('handed:' + offer.account, 'collect a paper someone has written for me (' + offer.account + ')', async () => {
         if (!await this.talkTo(offer.by, 'has something for me')) return false;
+        if (options.ask && !this.asked.has(offer.account)) {
+          this.asked.add(offer.account);
+          const question = askQuestion(offer.account), answer = await this.say(question);
+          const held = await this.page.evaluate(id => !!__wander.courier.controller.story.evidence[id], offer.account);
+          this.note('asked ' + offer.by + ' “' + question + '”: ' + answer.slice(0, 160).replace(/\n/g, ' ') + (held ? ' → handed over' : ''));
+          if (held) { await this.milestone('asked-handed'); await sleep(1200); await this.closePanel(); return true; }
+          await this.finding('ask', 'Asked out loud, the writer of a paper waiting for the courier did not hand it over', { offer, question, answer });
+        }
         const name = await this.click(/^Take: /);
         if (!name) { await this.finding('dead-end', 'The writer of a handed paper has nothing to hand over when spoken to', { offer, buttons: await this.buttons() }); await this.closePanel(); return false; }
         this.note('took ' + name.replace(/^Take:\s*/, '').trim() + ' from ' + offer.by);
@@ -1139,6 +1155,17 @@ class Run {
     }
     // Papers pinned up at a stand.
     const pinned = s.offers.filter(o => o.channel === 'stand' && !o.held && !tried('stand:' + o.site));
+    // Asked out loud, the writer of a pinned paper may tell it; if not, the paper is still on the board.
+    const askable = options.ask && pinned.find(o => o.by && !this.asked.has(o.account));
+    if (askable) return act('ask:' + askable.account, 'ask the writer about ' + askable.account, async () => {
+      this.asked.add(askable.account);
+      if (!await this.talkTo(askable.by, 'ask about what they wrote')) return false;
+      const question = askQuestion(askable.account), answer = await this.say(question);
+      const held = await this.page.evaluate(id => !!__wander.courier.controller.story.evidence[id], askable.account);
+      this.note('asked ' + askable.by + ' “' + question + '”: ' + answer.slice(0, 160).replace(/\n/g, ' ') + (held ? ' → told, in the book as heard' : ''));
+      if (held) await this.milestone('asked-heard');
+      await sleep(1200); await this.closePanel(); return true;
+    });
     if (pinned.length) {
       const offer = pinned[0];
       const key = await this.page.evaluate(site => __wander.courier.controller.placeKey(site) || site, offer.site);
@@ -1193,6 +1220,22 @@ class Run {
       const job = local[0] || (s.guidance?.jobId && open.find(j => j.id === s.guidance.jobId));
       if (job) return act('collect:' + job.id, 'collect ' + job.title, () => this.acceptFromSender(job));
     }
+    // Asking around: the first person near, in a place not asked yet, is asked whether anything strange has happened.
+    if (options.ask && s.evidence.includes('dispatch-now') && s.here && !this.askedAround.has(s.here)) return act('ask-around:' + s.here, 'ask someone here whether anything strange has happened', async () => {
+      this.askedAround.add(s.here);
+      const id = await this.page.evaluate(() => {
+        const w = __wander, p = w.controls.rig.position;
+        return w.livingWorld.getExternalActors().filter(a => a.avatar?.root.visible)
+          .map(a => ({ id: a.identity.id, d: Math.hypot(a.avatar.root.position.x - p.x, a.avatar.root.position.z - p.z) }))
+          .filter(a => a.d < 60).sort((a, b) => a.d - b.d)[0]?.id || null;
+      });
+      if (!id) { this.note('nobody near to ask'); return true; }
+      if (!await this.talkTo(id, 'ask around')) return true;
+      const answer = await this.say('Has anything strange happened around here?');
+      this.note('asked ' + id + ' whether anything strange has happened: ' + answer.slice(0, 160).replace(/\n/g, ' '));
+      if (!answer.trim()) await this.finding('ask', 'Asked whether anything strange had happened, the resident gave no answer', { id });
+      await sleep(800); await this.closePanel(); return true;
+    });
     // Otherwise go somewhere new and see what it has.
     return act('explore', 'go on to a settlement not yet visited', () => this.explore(s));
   }
