@@ -1122,6 +1122,25 @@ class Run {
     if (options.firthFirst && s.light && !this.duskDone && !tried('dusk') && s.delivered >= 1 && s.evidence.includes('dispatch-now'))
       return act('dusk', 'go to ' + s.light.name + ' early, for lamp-time and the keeper’s log', () => this.duskAtLighthouse());
     if (s.ready || s.beats.pattern === 'open') return act('book', 'open the book: ' + (s.ready ? 'compare “' + s.ready.title + '”' : 'consider the pattern'), () => this.book());
+    // Your own post office: once it is given, walk in and look at each part of it, before the last letter takes the courier away.
+    if (options.office && s.office?.granted && s.here === 'A' && !this.officeDone && !tried('office')) return act('office', 'look round my post office', async () => {
+      this.officeDone = true; await this.milestone('office-given');
+      const parts = s.office.parts || await this.page.evaluate(() => __wander.courier.officeParts || null);
+      if (!parts) { await this.finding('office', 'The post office was given but no room was built by the board', { office: s.office }); return false; }
+      for (const part of ['holes', 'shelf', 'map']) {
+        if (!await this.travelTo(parts[part], { arrive: 0.4, label: 'the ' + part + ' in my post office' })) { await this.finding('office', 'Could not walk to the ' + part + ' in the post office', { at: parts[part] }); continue; }
+        // The prompt is redrawn each frame; give it a moment after the last step before reading it.
+        let prompt = '';
+        for (let i = 0; i < 8 && !/pigeonhole|keepsake|map/.test(prompt); i++) { await sleep(250); prompt = await this.page.evaluate(() => document.querySelector('#courier-prompt')?.textContent || ''); }
+        await this.page.keyboard.press('e'); await sleep(900);
+        const text = await this.page.evaluate(() => __wander.courier.ui.message || '');
+        this.note('post office ' + part + ' (prompt “' + prompt + '”): ' + text.slice(0, 220).replace(/\n/g, ' '));
+        if (!/pigeonhole|keepsake|map/.test(prompt)) await this.finding('office', 'Standing at the ' + part + ' in the post office, the prompt did not offer it', { prompt });
+        const wrong = { holes: !/pigeonhole/i.test(text), map: !/map of the round/i.test(text), shelf: /pigeonhole for every place|map of the round/i.test(text) }[part];
+        if (wrong) await this.finding('office', 'Pressing E at the ' + part + ' in the post office showed something else', { text: text.slice(0, 200) });
+      }
+      await this.milestone('office-visited'); return true;
+    });
     // The last letter.
     // The lighthouse is part of the round: carry its order out and climb to the gallery before the last letter.
     const lighthouseDone = !s.light || options.policy !== 'jobs' || this.lighthouseGivenUp
@@ -1209,21 +1228,6 @@ class Run {
       this.note('asked ' + info.name + ' whether the old letter was theirs: ' + answer.slice(0, 200).replace(/\n/g, ' '));
       if (!delivered) { await this.finding('dead', 'Told its owner about the dead letter, but it was not handed over', { ...info, answer }); await this.closePanel(); return false; }
       await this.milestone('dead-delivered'); await sleep(1000); await this.closePanel(); return true;
-    });
-    // Your own post office: once it is given, walk in and look at each part of it.
-    if (options.office && s.office?.granted && s.here === 'A' && !tried('office')) return act('office', 'look round my post office', async () => {
-      await this.milestone('office-given');
-      const parts = s.office.parts || await this.page.evaluate(() => __wander.courier.officeParts || null);
-      if (!parts) { await this.finding('office', 'The post office was given but no room was built by the board', { office: s.office }); return false; }
-      for (const part of ['holes', 'shelf', 'map']) {
-        if (!await this.travelTo(parts[part], { arrive: 0.8, label: 'the ' + part + ' in my post office' })) { await this.finding('office', 'Could not walk to the ' + part + ' in the post office', { at: parts[part] }); continue; }
-        const prompt = await this.page.evaluate(() => document.querySelector('#courier-prompt')?.textContent || '');
-        await this.page.keyboard.press('e'); await sleep(900);
-        const text = await this.page.evaluate(() => __wander.courier.ui.message || '');
-        this.note('post office ' + part + ' (prompt “' + prompt + '”): ' + text.slice(0, 220).replace(/\n/g, ' '));
-        if (!/pigeonhole|keepsake|map/.test(prompt)) await this.finding('office', 'Standing at the ' + part + ' in the post office, the prompt did not offer it', { prompt });
-      }
-      await this.milestone('office-visited'); return true;
     });
     // Post in the satchel.
     const active = s.jobs.filter(j => j.state === 'active' && !j.unaddressed && !tried('deliver:' + j.id));

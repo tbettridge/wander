@@ -36,6 +36,8 @@ import { BEAM_SIGHT_RANGE, KEEPER_CLIMB_HOUR, KEEPER_DOWN_HOUR, LAMP_HOLD_SECOND
   keeperDoorNote, keeperFeverLine, keeperLine, keeperLog, keeperSchedule, lampLit, lampNight, lampOutDoorNote, lampOutDue, lampOutLit, LAMP_OUT_FROM_HOUR, LAMP_UNSEEN_HOUR, lightShortName } from './courierlighthouse.mjs';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const OFFICE_PROMPTS = Object.freeze({ holes: 'look through the pigeonholes', shelf: 'look at the keepsakes', map: 'look at the map of your round' });
+
 export class CourierRuntime {
   constructor(options) {
     Object.assign(this, options); this.prepared = false; this.preparing = null;
@@ -1845,6 +1847,9 @@ export class CourierRuntime {
     const shown = el => el && el.style.display !== 'none' && el.innerHTML ? el.innerHTML : '';
     if (this.rail.riding) return shown(this.rail.promptEl);
     const talk = shown(this.population.promptEl);
+    // In your own post office a passer-by must not hide what the wall in front of you is: offer both.
+    const office = this.nearOfficePart();
+    if (office) return '<b>E</b> ' + OFFICE_PROMPTS[office] + (talk ? ' · ' + talk : '');
     if (talk) return talk;
     if (this.canLightLamp()) return this.lampHold ? 'Holding the match to the wick…' : '<b>Hold E</b> to light the lamp';
     const boxed = this.boxableJob();
@@ -1857,8 +1862,6 @@ export class CourierRuntime {
     if (this.nearbySources().length) return '<b>E</b> read the public accounts';
     if (this.nearDropped()) return '<b>E</b> pick up the letter';
     if (this.nearDead()) return '<b>E</b> pick up the old letter';
-    const office = this.nearOfficePart();
-    if (office) return '<b>E</b> ' + { holes: 'look through the pigeonholes', shelf: 'look at the keepsakes', map: 'look at the map of your round' }[office];
     const wayside = this.nearbyWayside();
     if (wayside) return '<b>E</b> read the ' + wayside.kind;
     const post = this.nearbyFingerpost();
@@ -2303,7 +2306,8 @@ export class CourierRuntime {
     this.officeShelf = new THREE.Group(); root.add(this.officeShelf);
     this.scene.add(root); this.roots.push(root); this.officeRoot = root;
     // Where each part is read from, standing in front of it.
-    this.officeParts = { holes: officePoint(spot, spot.yaw, 0, -D / 2 + 1.0), map: officePoint(spot, spot.yaw, -W / 2 + 1.0, -0.1), shelf: officePoint(spot, spot.yaw, W / 2 - 1.0, -0.1) };
+    // Close enough to each wall that the three reading spots never overlap, so the prompt names the part you face.
+    this.officeParts = { holes: officePoint(spot, spot.yaw, 0, -D / 2 + 0.7), map: officePoint(spot, spot.yaw, -W / 2 + 0.7, -0.1), shelf: officePoint(spot, spot.yaw, W / 2 - 0.7, -0.1) };
     try { this.officeCollision = this.structureCollision?.registerFortifiedOutpost({ id: 'courier-office', collisionProxies: officeWalls(spot, spot.yaw, spot.y) }); }
     catch (error) { console.warn('[courier office] walls', error.message); }
   }
@@ -2377,7 +2381,7 @@ export class CourierRuntime {
   /** Which part of the post office the courier is standing at, if any. */
   nearOfficePart(player = this.controls.rig.position) {
     if (!this.officeParts || !this.controller.story?.office?.granted) return null;
-    let best = null, reach = 1.5;
+    let best = null, reach = 0.8;
     for (const [part, at] of Object.entries(this.officeParts)) {
       const d = Math.hypot(player.x - at.x, player.z - at.z);
       if (d < reach) { reach = d; best = part; }

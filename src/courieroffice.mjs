@@ -6,7 +6,7 @@
 // here; the room itself is built in courierruntime.js.
 
 /** Deliveries before the dispatcher hands over the room. */
-export const OFFICE_AFTER = 5;
+export const OFFICE_AFTER = 3;
 export const OFFICE_HOLES = 12;
 
 /**
