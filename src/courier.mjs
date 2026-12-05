@@ -1,4 +1,5 @@
 import { applyLivingWorldEventOnce } from './livingworldstate.mjs?v=courier1';
+import { askAbout } from './courierask.mjs';
 import { createItem, transferItem } from './npcitems.mjs';
 import { applyRelationshipDelta, rememberSocialMemory } from './npcsocialmemory.mjs';
 import { DROPPED_THANKS, LETTER_CHAINS, POST_LIVE_CAP, SATCHEL_SLOTS, STORY_LETTER, STORY_MEMORY, chainById, chainLetter, droppedLetterClues, dailyPostCount, fill,
@@ -653,6 +654,7 @@ export class CourierController {
     return { afraid: 'frightened by the inconsistencies and would rather not look closer', relieved: 'relieved there may be a reason for how things feel',
       denying: 'sure there is an ordinary explanation, and a little irritated to be asked', curious: 'curious about the inconsistencies and eager to compare more' }[stanceOf(this.story, npcId)]
       + (knowledge?.avoids ? '; you have asked the courier to show you no more, and you avoid them' : '')
+      + (knowledge?.hushed ? '; you told the courier what you wrote down once, and will not speak of it again' : '')
       + (knowledge?.evidence?.length ? '; the courier has shown you ' + knowledge.evidence.length + ' such papers and you remember each of them' : '')
       + '; you have no proof of their cause and no word for it beyond your own';
   }
@@ -1141,6 +1143,37 @@ export class CourierController {
       const doc = this.accountDoc(accountId);
       return { evidenceId: accountId, document: { title: doc.title, text: doc.text }, message: 'New in your book: “' + doc.title + '”.' };
     }, 'courier:handed:' + accountId);
+  }
+  /** A question asked out loud about the story, answered by what this person knows (courierask.mjs). */
+  ask(speakerId, text) { return askAbout(this, speakerId, text); }
+  /**
+   * Hear a resident's account from them, asked out loud: the same paper as the
+   * one they pinned up, written in the book as heard from them. Someone
+   * frightened says it once (`hush`) and will not say it again.
+   */
+  hear(accountId, speakerId, { hush = false } = {}) {
+    const cast = this.story.plot.accounts[accountId];
+    if (!accountDef(accountId) || cast?.by !== speakerId || this.story.evidence[accountId] || !this.nearby(speakerId))
+      return fail('Only the person who wrote it can tell you, face to face.');
+    return this.commit('heard', { accountId, speakerId }, (draft, event) => {
+      this.takeAccount(draft.courier, accountId, cast.site);
+      draft.courier.evidence[accountId].heard = { by: speakerId, name: cast.name };
+      if (hush) (draft.courier.knowledge[speakerId] ||= { jobs: {}, evidence: [] }).hushed = true;
+      this.remember(draft, speakerId, event, 'The traveller asked me about something I had written down, and I told them.', 'observed');
+      const doc = this.accountDoc(accountId);
+      return { evidenceId: accountId, document: { title: doc.title, text: doc.text }, message: 'New in your book: “' + doc.title + '”, heard from ' + cast.name + '.' };
+    }, 'courier:heard:' + accountId);
+  }
+  /** Who pointed the courier where, kept for the book's Asked around page: the latest eight, one per paper. */
+  notePointer({ tell, accountId, from, line }) {
+    const asked = this.story.asked || [];
+    if (asked.some(item => item.accountId === accountId && item.from === from)) return null;
+    return this.commit('pointed', { accountId, from }, draft => {
+      const list = (draft.courier.asked ||= []).filter(item => item.accountId !== accountId);
+      list.push({ tell, accountId, from, name: this.state.entities[from]?.name || 'A resident', place: this.placeName(this.placeForNpc(from)), line });
+      draft.courier.asked = list.slice(-8);
+      return {};
+    }, 'courier:pointed:' + accountId + ':' + from);
   }
   /**
    * Show a resident what you carry. Anyone can be shown, and each answers in
