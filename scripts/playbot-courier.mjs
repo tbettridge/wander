@@ -70,6 +70,7 @@ const options = {
   skipLighthouse: flag('skip-lighthouse'),
   firthFirst: flag('firth-first'),
   ask: flag('ask'),
+  dead: flag('dead'),
 };
 // What a courier would say to ask after a paper, by the tell it belongs to.
 const ASK_PHRASE = { post: 'FP-17', 'post-book': 'FP-17', memories: 'the brass button in the willow', lullaby: 'a cradle song', craft: 'the three small stars mark',
@@ -267,7 +268,7 @@ class Run {
       const story = await import('/src/courierstory.mjs');
       const w = __wander, c = w.courier, k = c.controller, s = k.story, p = w.controls.rig.position;
       const choiceEl = document.querySelector('#courier-choice');
-      const jobs = Object.entries(s.jobs).map(([id, job]) => { const def = k.jobDef(id); return { id, state: job.state, title: def?.title, sender: def?.sender, recipient: def?.recipient, unaddressed: !!def?.unaddressed,
+      const jobs = Object.entries(s.jobs).map(([id, job]) => { const def = k.jobDef(id); return { id, state: job.state, title: def?.title, sender: def?.sender, recipient: def?.recipient, unaddressed: !!def?.unaddressed, dead: !!def?.dead,
         toLighthouse: !!(c.lighthouse && def?.recipientPlace === c.lighthouse.id), night: !!def?.night, fromLighthouse: !!(c.lighthouse && def?.senderPlace === c.lighthouse.id), cargo: def?.cargo || null, boxed: !!job.boxed, slots: Math.max(1, Number(def?.slots) || 1) }; });
       const offers = Object.entries(s.plot.sites).flatMap(([site, entry]) => entry.offers.map(offer => ({ site, account: offer.a, channel: offer.ch, held: !!s.evidence[offer.a], by: s.plot.accounts[offer.a]?.by || null })));
       return {
@@ -285,6 +286,7 @@ class Run {
         light: c.lighthouse ? { key: c.lighthouse.key, name: c.lighthouse.name, keeper: c.lighthouseKeeper()?.name || null } : null, galleryRead: !!c.galleryRead,
         logRead: !!c.logRead, lamp: c.lighthouse ? c.lampLevel(c.lighthouse.id) : null,
         load: c.controller.satchelLoad(),
+        deadSpot: s.plot.dead ? { id: s.plot.dead.id, x: s.plot.dead.x, z: s.plot.dead.z, site: s.plot.dead.site } : null,
         lampOut: s.plot.lampOut ? { litBy: s.plot.lampOut.litBy, letters: !!s.plot.lampOut.letters, fetched: s.plot.lampOut.fetched } : null,
         lampOutPages: (c.notebook?.book?.collected || []).filter(page => page.id.startsWith('lamp-out:')).length,
       };
@@ -1179,6 +1181,33 @@ class Run {
     // And the next evening, the night it goes dark: climb and light it.
     if (options.policy === 'jobs' && s.light && !this.lighthouseGivenUp && this.duskDone && !this.lampOutDone && !tried('lamp-out') && !s.lampOut
       && !s.jobs.some(j => j.toLighthouse && j.state === 'active')) return act('lamp-out', 'go back to ' + s.light.name + ' the next evening', () => this.lampOutAtLighthouse());
+    // Dead letters: go to where the old satchel was seen, pick up the letter, and work out whose it is.
+    if (options.dead && s.deadSpot && s.load < 3 && !tried('dead-fetch:' + s.deadSpot.id)) return act('dead-fetch:' + s.deadSpot.id, 'fetch the old letter from ' + s.deadSpot.site, async () => {
+      const spot = s.deadSpot;
+      if (!await this.travelTo({ x: spot.x, z: spot.z }, { arrive: 1.8, label: 'the old satchel at the ' + spot.site })) return false;
+      const prompt = await this.page.evaluate(() => document.querySelector('#courier-prompt')?.textContent || '');
+      await this.page.keyboard.press('e'); await sleep(1200);
+      const picked = (await this.state()).jobs.find(j => j.id === spot.id);
+      if (!picked) { await this.finding('dead', 'At the old satchel but pressing E did not pick up the letter', { spot, prompt }); return false; }
+      const clues = await this.page.evaluate(id => __wander.courier.controller.jobDef(id).clues, spot.id);
+      this.note('picked up a dead letter at the ' + spot.site + ': ' + clues.join(' '));
+      await this.milestone('dead-found'); return true;
+    });
+    const dead = options.dead && s.jobs.find(j => j.dead && j.state === 'active' && !tried('dead-deliver:' + j.id));
+    if (dead) return act('dead-deliver:' + dead.id, 'work out whose the old letter is', async () => {
+      // As a player would: read the clues, go to the place they name, ask someone it is not for, then its owner.
+      const info = await this.page.evaluate(id => { const k = __wander.courier.controller, def = k.jobDef(id), owner = k.npc(def.recipient);
+        return { owner: owner.id, name: owner.name, place: k.placeName(k.placeOf(owner.id)), clues: def.clues }; }, dead.id);
+      if (!info.clues.join(' ').includes(info.place)) await this.finding('dead', 'The dead letter’s clues do not name the place it was going', info);
+      const tail = /“…(\w+)”/.exec(info.clues[0])?.[1];
+      if (!tail || !info.name.toLowerCase().endsWith(tail)) await this.finding('dead', 'The end of the name on the dead letter does not match its owner', info);
+      if (!await this.talkTo(info.owner, 'ask whether the old letter is theirs')) return false;
+      const answer = await this.say('I found this old letter by a cave. Is it yours?');
+      const delivered = (await this.state()).jobs.find(j => j.id === dead.id)?.state === 'delivered';
+      this.note('asked ' + info.name + ' whether the old letter was theirs: ' + answer.slice(0, 200).replace(/\n/g, ' '));
+      if (!delivered) { await this.finding('dead', 'Told its owner about the dead letter, but it was not handed over', { ...info, answer }); await this.closePanel(); return false; }
+      await this.milestone('dead-delivered'); await sleep(1000); await this.closePanel(); return true;
+    });
     // Post in the satchel.
     const active = s.jobs.filter(j => j.state === 'active' && !j.unaddressed && !tried('deliver:' + j.id));
     if (active.length) {

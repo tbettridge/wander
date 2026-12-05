@@ -1,5 +1,6 @@
 import { applyLivingWorldEventOnce } from './livingworldstate.mjs?v=courier1';
 import { askAbout } from './courierask.mjs';
+import { DEAD_SITES, DEAD_LETTERS, DEAD_YEARS, deadLetterById, deadLetterClues } from './courierdead.mjs';
 import { createItem, transferItem } from './npcitems.mjs';
 import { applyRelationshipDelta, rememberSocialMemory } from './npcsocialmemory.mjs';
 import { DROPPED_THANKS, LETTER_CHAINS, POST_LIVE_CAP, SATCHEL_SLOTS, STORY_LETTER, STORY_MEMORY, chainById, chainLetter, droppedLetterClues, dailyPostCount, fill,
@@ -279,6 +280,8 @@ export class CourierController {
         text: 'Take it to ' + recipient.name + ' in ' + this.placeName(this.placeOf(def.recipient)) + '. '
           + this.wayTo(def.recipient) + ' Walk up, press T to talk, then choose Deliver.' };
     }
+    const dead = story.plot?.dead;
+    if (dead?.rumour) return { title: 'An old satchel', text: dead.rumour + ' Go and look, and press E beside the letter to pick it up.' };
     const later = this.storyGuidance();
     if (later) return later;
     // A job the player passed on is not suggested again; they can still ask for it.
@@ -709,7 +712,7 @@ export class CourierController {
     if (posted[here.id] === day) return null;
     // Yesterday's notices that nobody took come down when today's go up.
     for (const def of Object.values(plot.jobs)) {
-      if (def.senderPlace === here.id && !def.dropped && !def.standing && def.day !== day && (!def.replyTo || day - (def.day || 0) >= 2)
+      if (def.senderPlace === here.id && !def.dropped && !def.dead && !def.standing && def.day !== day && (!def.replyTo || day - (def.day || 0) >= 2)
         && ['offered', 'declined'].includes(story.jobs[def.id]?.state)) this.withdrawCommission(def.id);
     }
     const live = Object.values(plot.jobs).filter(def => story.jobs[def.id]?.state !== 'delivered').length;
@@ -1011,6 +1014,52 @@ export class CourierController {
         + '\nIt is in your satchel. Someone will be glad of it, if you can work out who.' };
     }, 'courier:found:' + spot.id);
   }
+  /**
+   * A dead letter: post that never arrived, lying at an old site out of a
+   * place for years. Like the dropped letter it is plain story state until it
+   * is picked up; one at a time, and no more than one every few days. The
+   * courier hears of it from someone in `heardAt`.
+   */
+  placeDeadLetter({ x, z, site, sender, recipient, senderKey, recipientKey, homeCompass, heardAt, rumour, day = 0 }) {
+    const story = this.story, plot = story?.plot;
+    if (!plot || plot.dead || !DEAD_SITES[site] || !sender?.home || !recipient?.home || sender.id === recipient.id) return null;
+    if (Number.isFinite(plot.deadDay) && day - plot.deadDay < 3) return null;
+    if (Object.values(plot.jobs).some(def => def.dead && story.jobs[def.id]?.state === 'active')) return null;
+    const serial = (plot.commissions || 0) + 1;
+    plot.commissions = serial;
+    const pick = (list, part) => list[storyHash(plot.seed, 'dead', part, serial) % list.length];
+    const topic = pick(DEAD_LETTERS, 'topic').id, years = pick(DEAD_YEARS, 'years');
+    plot.people[sender.id] = { id: sender.id, name: sender.name, role: sender.role, place: senderKey, home: sender.home };
+    plot.people[recipient.id] = { id: recipient.id, name: recipient.name, role: recipient.role, place: recipientKey, home: recipient.home };
+    plot.dead = { id: 'dead:' + plot.seed.toString(36) + ':' + serial, x, z, day, site, topic, years, sender: sender.id, recipient: recipient.id,
+      senderPlace: this.place(senderKey)?.id || senderKey, recipientPlace: this.place(recipientKey)?.id || recipientKey,
+      heardAt: this.place(heardAt)?.id || heardAt || null, rumour: rumour || null,
+      clues: deadLetterClues({ sender: sender.name, recipient: recipient.name, placeName: this.placeName(recipientKey), homeCompass, years, topic }) };
+    plot.deadDay = day;
+    this.save();
+    return plot.dead;
+  }
+  /** Take the dead letter from where it has lain. Whose it is, the courier has to work out. */
+  pickUpDead() {
+    const story = this.story, spot = story?.plot?.dead;
+    if (!spot) return fail('There is nothing here to pick up.');
+    if (distance(this.getPlayer(), spot) > 4) return fail('Stand by the letter to pick it up.');
+    if (this.satchelLoad() >= SATCHEL_SLOTS) return fail('Your satchel is full. Deliver something first, then come back for the letter.');
+    const at = DEAD_SITES[spot.site]?.at || 'where it lay';
+    return this.commit('found', { id: spot.id, dead: true }, (draft, event) => {
+      const def = addCommission(draft.courier, { id: spot.id, dynamic: true, dead: true, unaddressed: true, kind: 'letter', day: spot.day,
+        title: 'A Dead Letter', sender: spot.sender, recipient: spot.recipient, senderPlace: spot.senderPlace, recipientPlace: spot.recipientPlace,
+        topic: spot.topic, years: spot.years, site: spot.site,
+        description: 'Found ' + at + ', years after it should have arrived. ' + spot.clues.join(' '), clues: spot.clues }, 'active');
+      const current = draft.courier.jobs[def.id];
+      Object.assign(current, { attempts: 1, acceptedAtHour: event.atHour, receipts: [event.id] });
+      createItem(draft, { id: current.itemId, kind: 'letter', ownerId: draft.playerId, purpose: 'courier', condition: 'worn' });
+      draft.courier.knownOffers[def.id] = true; draft.courier.focusJobId = def.id;
+      delete draft.courier.plot.dead;
+      return { jobId: def.id, message: 'Lying ' + at + ' is a letter that never arrived. ' + spot.clues.join(' ')
+        + '\nIt is in your satchel. Somebody is still waiting for it, if you can work out who.' };
+    }, 'courier:found:' + spot.id);
+  }
   /** Take a notice down that nobody accepted, with anything only it remembered. */
   withdrawCommission(id) {
     const story = this.story, plot = story.plot, def = plot.jobs[id];
@@ -1042,6 +1091,7 @@ export class CourierController {
   /** What the recipient says as they open it: its reason, or the story, and whether you read it first. */
   deliveryWords(def, job) {
     const names = { from: this.npc(def.sender)?.name, to: this.npc(def.recipient)?.name };
+    if (def.dead) return fill(deadLetterById(def.topic)?.reaction || DROPPED_THANKS, names);
     if (def.dropped) return fill(DROPPED_THANKS, names);
     if (def.lighthouse) return job.condition === 'chipped' && def.crackedThanks ? def.crackedThanks : def.thanks;
     if (def.lampOut) return def.thanks;
@@ -1065,7 +1115,7 @@ export class CourierController {
       return reply;
     }
     if (def.chain) return this.chainReply(story, def);
-    if (!def.dynamic || def.replyTo || def.story || def.dropped || def.lampOut || def.horizon || !wantsReply(story.plot.seed, def.id, def.topic)) return null;
+    if (!def.dynamic || def.replyTo || def.story || def.dropped || def.dead || def.lampOut || def.horizon || !wantsReply(story.plot.seed, def.id, def.topic)) return null;
     const plot = story.plot, serial = (plot.commissions || 0) + 1, topic = topicById(def.topic);
     const from = this.npc(def.recipient), to = this.npc(def.sender);
     if (!from || !to) return null;
@@ -1118,7 +1168,7 @@ export class CourierController {
     }
     // People are remembered while a commission or an account still names them.
     const named = new Set([...Object.values(plot.jobs).flatMap(def => [def.sender, def.recipient]), ...Object.values(plot.accounts).map(cast => cast.by),
-      plot.dropped?.sender, plot.dropped?.recipient]);
+      plot.dropped?.sender, plot.dropped?.recipient, plot.dead?.sender, plot.dead?.recipient]);
     for (const id of Object.keys(plot.people)) if (!named.has(id)) delete plot.people[id];
   }
   /** The courier reached a settlement beyond the tutorial villages: it goes in their journey, once. */

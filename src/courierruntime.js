@@ -28,6 +28,7 @@ import { lighthouseHousehold, lighthouseResidentPlan } from './lighthouseresiden
 import { buildingWorldPoint } from './buildingplan.mjs';
 import { revealCourierMap } from './couriermap.mjs';
 import { caveAnchorsAround } from './cavegen.mjs';
+import { DEAD_SITES, chooseDeadSite, deadRumour } from './courierdead.mjs';
 import { WALK_SPEED } from './pace.mjs';
 import { mountPrompt } from './horseriding.mjs';
 import { BEAM_SIGHT_RANGE, KEEPER_CLIMB_HOUR, KEEPER_DOWN_HOUR, LAMP_HOLD_SECONDS, LAMP_OUT_REACH, LIGHTHOUSE_ROUND_REACH, SPOUSE_HOME_HOUR, addBeamArms, beamDirections, beamVisibleFrom, galleryView, galleryViewText,
@@ -90,6 +91,11 @@ export class CourierRuntime {
         const result = this.controller.pickUpDropped();
         this.ui.notify(result.message || result.reason || 'You leave it where it lies.');
         this.syncDropped(); event.preventDefault(); event.stopImmediatePropagation(); return;
+      }
+      if (this.nearDead()) {
+        const result = this.controller.pickUpDead();
+        this.ui.notify(result.message || result.reason || 'You leave it where it lies.');
+        this.syncDead(); event.preventDefault(); event.stopImmediatePropagation(); return;
       }
       const wayside = this.nearbyWayside();
       if (wayside) { this.readWayside(wayside); event.preventDefault(); event.stopImmediatePropagation(); return; }
@@ -1847,6 +1853,7 @@ export class CourierRuntime {
     if (board) return '<b>E</b> · Read notices' + (hint ? ' · ' + hint : '');
     if (this.nearbySources().length) return '<b>E</b> read the public accounts';
     if (this.nearDropped()) return '<b>E</b> pick up the letter';
+    if (this.nearDead()) return '<b>E</b> pick up the old letter';
     const wayside = this.nearbyWayside();
     if (wayside) return '<b>E</b> read the ' + wayside.kind;
     const post = this.nearbyFingerpost();
@@ -2047,9 +2054,9 @@ export class CourierRuntime {
     try {
       this.postClock();
       this.checkDoorsteps(player);
-      this.syncWayside(); this.syncDropped();
+      this.syncWayside(); this.syncDropped(); this.syncDead();
       const key = this.settlementAt(player);
-      if (key) { this.visitSettlement(key); this.maybeDropLetter(key); }
+      if (key) { this.visitSettlement(key); this.maybeDropLetter(key); this.maybeDeadLetter(key); }
     } catch (error) { console.warn('[courier director]', error); }
   }
   /** Shrines, milestones and cairns beside the signed roads: one set for each pair of places, kept while the road is. */
@@ -2161,6 +2168,80 @@ export class CourierRuntime {
     const well = plan?.props?.find(prop => prop.kind === 'well') || plan?.site || this.controller.place(road.to);
     return this.controller.dropLetter({ ...spot, sender, recipient: owner, senderKey: road.from, recipientKey: road.to, day,
       homeCompass: courierCompass(owner.home.x - well.x, owner.home.z - well.z) });
+  }
+  /**
+   * Now and then, out of a place the courier has reached, a letter that never
+   * arrived lies at an old site: a cave mouth, a ruined tower, standing stones
+   * or a cairn. Someone here mentions it, and it goes on the map.
+   */
+  maybeDeadLetter(key) {
+    const c = this.controller, story = c.story, plot = story?.plot, here = c.place(key);
+    if (!plot || plot.dead || !here || !Number.isFinite(here.x) || c.deliveredCount() < 2) return null;
+    const day = plot.postDay || 0;
+    if (Number.isFinite(plot.deadDay) && day - plot.deadDay < 3) return null;
+    if (Object.values(plot.jobs).some(def => def.dead && story.jobs[def.id]?.state === 'active')) return null;
+    const roads = (this.routePaths || []).filter(path => path.from === key && path.to !== key);
+    if (!roads.length) return null;
+    const pick = (list, ...parts) => list[storyHash(plot.seed, ...parts) % list.length];
+    const road = pick(roads, 'dead-road', day, key);
+    const locals = this.adultsOf(key).filter(person => person.home), owners = this.adultsOf(road.to).filter(person => person.home);
+    if (locals.length < 2 || !owners.length) return null;
+    const sites = [];
+    try {
+      for (const lm of landmarksAround(this.world, here.x, here.z, this.world.seed, 1900, [])) {
+        if (DEAD_SITES[lm.type]) sites.push({ kind: lm.type, x: lm.x, z: lm.z, halo: lm.halo || 12, yaw: lm.yaw || 0 });
+      }
+      for (const cave of caveAnchorsAround(this.world, here.x, here.z, this.world.seed, 1900, [])) {
+        if (Number.isFinite(cave.x) && Number.isFinite(cave.z)) sites.push({ kind: 'cave', x: cave.x, z: cave.z, halo: 4, yaw: 0 });
+      }
+    } catch (error) { console.warn('[courier dead letter]', error.message); return null; }
+    const site = chooseDeadSite({ seed: plot.seed, day, key, from: here, sites });
+    if (!site) return null;
+    // Where it lies: in the middle of a ring, otherwise just off the stones or the mouth, on ground it will stay on.
+    let spot = null;
+    for (let i = 0; i < 8 && !spot; i++) {
+      const angle = site.yaw + i * Math.PI / 4, reach = site.kind === 'ring' ? (i ? 3 : 0) : site.halo * 0.6 + 2;
+      const at = { x: site.x + Math.cos(angle) * reach, z: site.z + Math.sin(angle) * reach };
+      if (this.safePoint(at) || this.dryPoint(at)) spot = at;
+    }
+    const player = this.controls.rig.position;
+    if (!spot || Math.hypot(player.x - spot.x, player.z - spot.z) < 120) return null;
+    const owner = pick(owners, 'dead-owner', day), sender = pick(locals, 'dead-sender', day);
+    const teller = locals.find(person => person.id !== sender.id) || null;
+    const plan = this.plans?.[road.to] || this.plans?.[c.place(road.to)?.id];
+    const well = plan?.props?.find(prop => prop.kind === 'well') || plan?.site || c.place(road.to);
+    const rumour = deadRumour({ teller: teller?.name, site: site.kind, placeName: c.placeName(key),
+      compass: courierCompass(site.x - here.x, site.z - here.z), walk: courierWalkTime(Math.hypot(site.x - here.x, site.z - here.z)) });
+    const dead = c.placeDeadLetter({ ...spot, site: site.kind, sender, recipient: owner, senderKey: key, recipientKey: road.to, day, heardAt: key, rumour,
+      homeCompass: courierCompass(owner.home.x - well.x, owner.home.z - well.z) });
+    if (!dead) return null;
+    const map = this.ui?.courierMap();
+    if (map && revealCourierMap(map, site.x, site.z, 60)) this.ui.dirty = true;
+    const book = this.notebook?.book;
+    if (book) collectNotebookPage(book, { id: 'dead:' + dead.id, title: 'An old satchel', author: 'Your own notes', text: rumour });
+    this.notebook?.save?.();
+    this.ui?.notify(rumour + '\nThe place is marked on your map.');
+    return dead;
+  }
+  /** The dead letter, at the site where it has lain for years: brown paper on an old satchel, no seal. */
+  syncDead() {
+    const spot = this.controller.story?.plot?.dead;
+    if (this.deadRoot && (!spot || this.deadRoot.userData.id !== spot.id)) { this.dropRoot(this.deadRoot); this.deadRoot = null; }
+    if (!spot || this.deadRoot) return;
+    const kit = this.deadKit ||= { paper: new THREE.MeshStandardMaterial({ color: 0xc9b07c, roughness: 0.95, side: THREE.DoubleSide }),
+      leather: new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 }),
+      sheet: new THREE.PlaneGeometry(0.3, 0.22), bag: new THREE.BoxGeometry(0.42, 0.1, 0.3) };
+    const root = new THREE.Group();
+    root.position.set(spot.x, this.groundAt(spot.x, spot.z) + 0.05, spot.z);
+    root.rotation.y = (storyHash(spot.id, 'turn') % 628) / 100;
+    const bag = new THREE.Mesh(kit.bag, kit.leather);
+    const sheet = new THREE.Mesh(kit.sheet, kit.paper); sheet.rotation.x = -Math.PI / 2; sheet.rotation.z = 0.4; sheet.position.set(0.05, 0.056, 0.02);
+    root.add(bag, sheet); root.userData.id = spot.id;
+    this.scene.add(root); this.roots.push(root); this.deadRoot = root;
+  }
+  nearDead(player = this.controls.rig.position) {
+    const spot = this.controller.story?.plot?.dead;
+    return spot && Math.hypot(player.x - spot.x, player.z - spot.z) <= 2.6 ? spot : null;
   }
   /** The dropped letter, lying in the grass where it fell, while it is there to be found. */
   syncDropped() {
